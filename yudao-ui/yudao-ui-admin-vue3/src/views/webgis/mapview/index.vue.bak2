@@ -1,0 +1,2956 @@
+console.log('[MapView] Component script loaded');
+<template>
+  <div class="app-container">
+    <div id="mapViewDiv" class="map-view">
+      <!-- Loading indicator that will be removed when map loads -->
+      <div id="map-loading-indicator" class="map-loading">
+        地图加载中...
+      </div>
+    </div>
+
+    <!-- Bottom-Left Control Panel (Measure & Print) -->
+    <div class="map-controls bottom-left-controls">
+      <div class="control-group measure-controls">
+        <el-tooltip content="距离测量" placement="right">
+          <el-button @click="startMeasureDistance" type="primary" circle :disabled="!mapReady">
+            <el-icon><ScaleToOriginal /></el-icon>
+          </el-button>
+        </el-tooltip>
+      </div>
+      <div class="control-group measure-controls">
+        <el-tooltip content="面积测量" placement="right">
+          <el-button @click="startMeasureArea" type="primary" circle :disabled="!mapReady">
+            <el-icon><FullScreen /></el-icon>
+          </el-button>
+        </el-tooltip>
+      </div>
+      <div class="control-group measure-controls">
+        <div class="button-container">
+          <el-tooltip content="打印地图" placement="right">
+            <el-button class="control-button" :icon="Printer" @click="printMap" type="primary" circle :disabled="!mapReady" />
+          </el-tooltip>
+        </div>
+        <div class="button-container">
+          <el-tooltip content="快速保存地图配置" placement="right">
+            <el-button class="control-button" icon="Plus" @click="handleQuickSaveMapConfig" type="primary" circle :disabled="!mapReady" />
+          </el-tooltip>
+        </div>
+      </div>
+    </div>
+
+    <PrintDialog
+  :visible="printDialogVisible"
+  :printOptions="printOptions"
+  :exportFormats="exportFormats"
+  :paperSizes="paperSizes"
+  @update:visible="val => printDialogVisible = val"
+  @update:printOptions="val => Object.assign(printOptions, val)"
+  @print="onPrintDialogPrint"
+  @cancel="printDialogVisible = false"
+/>
+<!-- Side Panel Toggle -->
+    <div class="map-controls mid-right">
+      <el-tooltip content="地图设置" placement="left">
+        <el-button :icon="Setting" @click="openSidePanel" type="primary" circle />
+      </el-tooltip>
+    </div>
+    
+    <!-- Map Config Quick Access Button has been moved to align with print tool -->
+
+    <!-- Side Drawer for Layers & Basemaps -->
+    <el-drawer v-model="sidePanelOpen" title="地图设置" size="360px" direction="rtl" :with-header="true">
+      <el-collapse v-model="activeCollapses">
+        <!-- Map Configuration Component -->
+        <MapConfig 
+          :map-ready="mapReady"
+          :map-view="mapView"
+          :map="map"
+          @apply="handleApplyMapConfig"
+          @save="handleMapConfigSaved"
+          @delete="handleMapConfigDeleted"
+        />
+        
+        <!-- Datasource Management Component -->
+        <DatasourceSwitcher
+          :map-ready="mapReady" 
+          :active-datasource-id="activeDatasourceId"
+          @datasource-changed="handleActivateDatasource"
+          @datasource-tested="handleDatasourceTest"
+        />
+
+        <el-collapse-item title="图层控制" name="layers">
+          <div class="layer-controls">
+            <el-button type="primary" size="small" @click="manualLoadLayers" style="margin-bottom: 10px; width: 100%;">
+              刷新图层列表
+            </el-button>
+          </div>
+          <div class="layer-list">
+            <div v-if="layers.length > 0">
+              <div v-for="layer in layers" :key="layer.id" class="layer-item">
+                <div class="layer-item-name">
+                  <el-checkbox 
+                    v-model="layer.visible" 
+                    @update:model-value="(val) => toggleLayerVisibility(layer.id, val)" 
+                    size="large"
+                  >
+                    {{ layer.name }}
+                    <el-tag size="small" v-if="layer.datasourceId === activeDatasourceId" type="success">当前数据源</el-tag>
+                  </el-checkbox>
+                </div>
+                <div class="layer-item-actions">
+                  <el-button @click="() => showLayerSettings(layer.id)" type="primary" size="small" :icon="Setting" circle />
+                </div>
+              </div>
+            </div>
+            <div v-else class="no-layers-message">
+              暂无图层，请点击"刷新图层列表"按钮加载
+            </div>
+          </div>
+        </el-collapse-item>
+
+        <el-collapse-item title="底图选择" name="basemaps">
+          <div class="basemap-list">
+            <div v-for="basemap in basemapOptions" :key="basemap.type" class="basemap-item"
+              :class="{active: currentBasemap===basemap.type, 'basemap-disabled': !mapReady}"
+              :style="!mapReady ? 'pointer-events: none; opacity: 0.5; cursor: not-allowed;' : ''"
+              @click="mapReady && switchBasemap(basemap.type)">
+              <img :src="basemap.thumbnail" :alt="basemap.label" />
+              <div class="basemap-label">{{ basemap.label }}</div>
+            </div>
+          </div>
+        </el-collapse-item>
+      </el-collapse>
+    </el-drawer>
+
+    <!-- Layer Settings Dialog -->
+    <el-dialog v-model="layerSettingsVisible" title="图层设置" width="400px">
+      <el-form :model="layerSettingsForm.value" label-position="top">
+        <el-form-item label="图层名称">
+          <el-input v-model="layerSettingsForm.value.name" />
+        </el-form-item>
+        <el-form-item label="图层类型">
+          <el-input v-model="layerSettingsForm.value.type" disabled />
+        </el-form-item>
+        <el-form-item label="可见性">
+          <el-switch v-model="layerSettingsForm.value.visible" />
+        </el-form-item>
+        <el-form-item label="透明度">
+          <el-slider v-model="layerSettingsForm.value.opacity" :min="0" :max="1" :step="0.1" show-stops />
+        </el-form-item>
+        <el-form-item label="最小比例尺">
+          <el-input-number v-model="layerSettingsForm.value.minScale" :min="0" :step="1000" />
+        </el-form-item>
+        <el-form-item label="最大比例尺">
+          <el-input-number v-model="layerSettingsForm.value.maxScale" :min="0" :step="1000" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="layerSettingsVisible = false">取消</el-button>
+        <el-button type="primary" @click="applyLayerSettings">应用</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+
+// --- Type Definitions ---
+interface BasemapOption {
+  type: string;
+  label: string;
+  thumbnail: string;
+}
+
+interface MapLayer {
+  id: number;
+  name: string;
+  type: string;
+  config?: string;
+  createTime?: Date;
+  updateTime?: Date;
+  visible?: boolean;
+  opacity?: number;
+  url?: string;
+  [key: string]: any;
+}
+
+interface LayerSettings {
+  id: number;
+  name: string;
+  visible: boolean;
+  opacity: number;
+  minScale?: number;
+  maxScale?: number;
+  type?: string;
+}
+
+// --- Minimal Test Imports ---
+import { onMounted } from 'vue';
+import { loadArcGISApi, loadArcGISCss } from '@/utils/arcgis-loader';
+// Removed all @arcgis/core imports to avoid AMD/ESM conflict
+
+import { getLayerList } from '@/api/webgis/layer';
+import { getDatasourceList } from '@/api/webgis/datasource';
+import * as MapApi from '@/api/webgis/map';
+import { Printer, Setting, FullScreen, ScaleToOriginal } from '@element-plus/icons-vue';
+import PrintDialog from './components/PrintDialog.vue';
+import MapConfig from './components/MapConfig.vue';
+import DatasourceSwitcher from './components/DatasourceSwitcher.vue';
+import MapConfigWidget from './components/MapConfigWidget.vue';
+import { usePrint } from './composables/usePrint';
+
+declare global {
+  interface Window {
+    // ArcGIS related globals
+    dojoConfig?: any;
+    require?: any;
+    esriModules?: {
+      Map: any;
+      MapView: any;
+      FeatureLayer: any;
+      TileLayer: any;
+      ImageryLayer: any;
+      DistanceMeasurement2D: any;
+      AreaMeasurement2D: any;
+      GraphicsLayer: any;
+      Graphic: any;
+      Legend: any;
+      ScaleBar: any;
+      MapImageLayer?: any;
+      WMSLayer?: any;
+      WebTileLayer?: any;
+      TileInfo?: any;
+      Search?: any; // Added for ArcGIS Search widget
+
+    };
+    [key: string]: any; // Allow for dynamic properties (for callbacks)
+  }
+}
+
+// Define component props with defaults
+const props = withDefaults(defineProps<{
+  initialZoom?: number;
+  initialCenter?: [number, number];
+  initialExtent?: [number, number, number, number];
+  initialBasemap?: string; // Make it optional
+  someBoolProp?: boolean;
+}>(), {
+  initialZoom: 5,
+  initialCenter: () => [116.3975, 39.9085],
+  initialBasemap: 'osm'
+});
+
+const namespace = 'webgis';
+
+// Track current layer settings dialog state
+const layerSettingsVisible = ref<boolean>(false); // Always boolean
+
+// Function to zoom to a specific location or extent
+const zoomTo = (params: { center?: [number, number]; zoom?: number; extent?: [number, number, number, number] }) => {
+  if (!mapView) {
+    console.warn(`[${namespace}] Cannot zoom: Map view not initialized`);
+    return;
+  }
+
+  try {
+    if (params.extent) {
+      // Zoom to extent
+      mapView.extent = {
+        xmin: params.extent[0],
+        ymin: params.extent[1],
+        xmax: params.extent[2],
+        ymax: params.extent[3],
+        spatialReference: mapView.spatialReference
+      };
+    } else {
+      // Zoom to center and zoom level
+      if (params.center) {
+        mapView.center = params.center;
+      }
+      if (params.zoom) {
+        mapView.zoom = params.zoom;
+      }
+    }
+    console.log(`[${namespace}] Zoomed to:`, params);
+  } catch (error) {
+    console.error(`[${namespace}] Error during zoom:`, error);
+    ElMessage.error('地图缩放失败');
+  }
+};
+
+// -------------------
+// Add ArcGIS Search Widget to mapView (top-left)
+// -------------------
+function addSearchWidgetToMapView() {
+  if (!mapReady.value || !mapView || !window.esriModules || !window.esriModules.Search) {
+    console.warn('[webgis] Search widget or mapView not ready', {
+      mapReady: mapReady.value,
+      mapView: !!mapView,
+      Search: !!window.esriModules?.Search
+    });
+    return;
+  }
+  
+  try {
+    console.log('[webgis] Using forced widget reconfiguration approach...');
+    
+    // Cleanup existing widgets to ensure a clean slate
+    const cleanupWidgets = () => {
+      // Remove any existing search widgets from all positions
+      ['top-right', 'top-left', 'bottom-left', 'bottom-right'].forEach(position => {
+        try {
+          const components = mapView.ui.find(position);
+          if (!components) return;
+          
+          // Go through each component in this position
+          const items = components.components || [];
+          for (let i = items.length - 1; i >= 0; i--) {
+            const widget = items[i];
+            // Check if it's a search widget and remove it
+            if (widget && (widget.type === 'search' || widget.constructor.name === 'Search')) {
+              console.log(`[webgis] Removing search widget from ${position}`);
+              mapView.ui.remove(widget);
+              if (widget.destroy) widget.destroy();
+            }
+          }
+        } catch (e) {
+          console.warn(`[webgis] Error cleaning up widgets in ${position}`, e);
+        }
+      });
+      
+      // Also remove any existing custom containers
+      const customContainer = document.getElementById('forced-search-container');
+      if (customContainer) customContainer.remove();
+    };
+    
+    // Run cleanup first
+    cleanupWidgets();
+
+    // Create wrapper container to ensure proper relative positioning
+    const wrapper = document.createElement('div');
+    wrapper.id = 'forced-search-container';
+    wrapper.style.position = 'absolute';
+    wrapper.style.left = '10px';
+    wrapper.style.top = '10px';
+    wrapper.style.zIndex = '9999';
+    wrapper.style.width = '240px';
+    wrapper.style.backgroundColor = 'white';
+    wrapper.style.boxShadow = '0 1px 2px rgba(0, 0, 0, 0.3)';
+    wrapper.style.borderRadius = '2px';
+    
+    // Add wrapper to map container
+    const mapContainer = document.getElementById('mapViewDiv');
+    if (!mapContainer) {
+      console.error('[webgis] Map container not found!');
+      return;
+    }
+    mapContainer.appendChild(wrapper);
+    
+    // First, detach the add method of UI so we can prevent unwanted additions
+    const originalAdd = mapView.ui.add;
+    mapView.ui.add = function(widget, position) {
+      // If it's a search widget being added to top-right, ignore this call
+      if (widget && (widget.type === 'search' || widget.constructor.name === 'Search')) {
+        if (position === 'top-right' || (position && position.position === 'top-right')) {
+          console.log('[webgis] Intercepted attempt to add Search widget to top-right, redirecting to custom container');
+          return;
+        }
+      }
+      // Otherwise, call the original add method
+      return originalAdd.apply(this, arguments);
+    };
+    
+    // Create a new search widget in our custom container
+    const Search = window.esriModules.Search;
+    const searchWidget = new Search({
+      view: mapView,
+      container: wrapper,
+      popupEnabled: true,
+      includeDefaultSources: true,
+      // Add empty message configuration to hide 'no items' text
+      searchAllEnabled: false,
+      autoSelect: true,
+      // Customize or empty the no results message
+      messageConfig: {
+        textEnabled: false, // Disable messages
+        noResultsMessage: '' // Empty message
+      },
+      // Additional customization
+      visibleElements: {
+        sourceMenu: false, // Hide source menu
+        clearButton: true  // Show clear button
+      }
+    });
+    
+    // Store reference for future operations
+    mapView.__searchWidget = searchWidget;
+    mapView.__searchWidgetAdded = true;
+    
+    // Use MutationObserver to monitor and handle search widget behavior
+    const observer = new MutationObserver(() => {
+      // 1. Handle any search widgets that appear in top-right (reposition them)
+      const topRightContainer = document.querySelector('.esri-ui-top-right');
+      if (topRightContainer) {
+        const topRightSearch = topRightContainer.querySelector('.esri-search');
+        if (topRightSearch) {
+          console.log('[webgis] Detected Search widget in top-right, removing it');
+          topRightSearch.remove();
+        }
+      }
+      
+      // 2. Handle any "no items to display" messages that appear
+      const noItemsMessages = document.querySelectorAll('.esri-menu__list-item');
+      noItemsMessages.forEach(element => {
+        if (element.textContent?.includes('There are currently no items to display')) {
+          console.log('[webgis] Removing "no items" message');
+          (element as HTMLElement).style.display = 'none';
+          // Also try to hide parent container if this is the only child
+          const parent = element.parentElement;
+          if (parent && parent.children.length === 1) {
+            (parent as HTMLElement).style.display = 'none';
+          }
+        }
+      });
+      
+      // 3. Also try to hide any popovers or containers that might contain the message
+      const emptyMenus = document.querySelectorAll('.esri-search__suggestions-menu');
+      emptyMenus.forEach(menu => {
+        const items = menu.querySelectorAll('.esri-menu__list-item');
+        if (items.length === 1 && items[0].textContent?.includes('There are currently no items to display')) {
+          (menu as HTMLElement).style.display = 'none';
+        }
+      });
+    });
+    
+    // Observe the entire map container for changes with all needed options
+    observer.observe(mapContainer, { 
+      childList: true, 
+      subtree: true,
+      characterData: true,
+      attributes: true 
+    });
+    
+    // Store the observer for potential cleanup
+    mapView.__searchObserver = observer;
+    
+    // Also add event handler to the search widget to handle the message
+    searchWidget.on('search-complete', () => {
+      // Use a more aggressive approach with multiple timeouts
+      for (let delay of [0, 50, 100, 200, 500]) {
+        setTimeout(() => {
+          // After search completes, find and remove any "no items" messages
+          const noItemsMessages = document.querySelectorAll('.esri-menu__list-item, .esri-menu__list, .esri-search__suggestions-menu, .esri-search__no-results');
+          noItemsMessages.forEach(element => {
+            // Check for the message text or empty results
+            if (element.textContent?.includes('There are currently no items to display') || 
+                (element.classList.contains('esri-menu__list') && element.children.length === 1) ||
+                element.classList.contains('esri-search__no-results')) {
+              (element as HTMLElement).style.display = 'none';
+              // Also try to hide parent containers
+              let parent = element.parentElement;
+              for (let i = 0; i < 3 && parent; i++) { // Check up to 3 levels up
+                if (parent.children.length === 1) {
+                  (parent as HTMLElement).style.visibility = 'hidden';
+                }
+                parent = parent.parentElement;
+              }
+            }
+          });
+
+          // Also directly hide any popup or menu that might contain the message
+          const menus = document.querySelectorAll('.esri-search__suggestions-menu');
+          menus.forEach(menu => (menu as HTMLElement).style.display = 'none');
+        }, delay);
+      }
+    });
+    
+    // Add a direct interceptor to the search input
+    setTimeout(() => {
+      const searchInput = document.querySelector('.esri-search__input');
+      if (searchInput) {
+        searchInput.addEventListener('keyup', () => {
+          // After any key press, intercept and hide any message that might appear
+          setTimeout(() => {
+            document.querySelectorAll('.esri-menu__list-item').forEach(item => {
+              if (item.textContent?.includes('There are currently no items to display')) {
+                (item as HTMLElement).style.display = 'none';
+                // Also hide parent containers
+                if (item.parentElement) {
+                  (item.parentElement as HTMLElement).style.display = 'none';
+                }
+              }
+            });
+          }, 50);
+        });
+      }
+    }, 1000);
+    
+    console.log('[webgis] Search widget forcibly positioned in top-left corner');
+  } catch (error) {
+    console.error('[webgis] Error in widget positioning:', error);
+  }
+}
+
+
+// [REMOVED] Duplicate toggleLayerVisibility. See robust version below.
+
+// Function to show layer settings dialog
+const showLayerSettings = (layerId: number) => {
+  try {
+    // Find the layer
+    const layer = layers.value.find(l => l.id === layerId);
+    if (!layer) {
+      console.warn(`[${namespace}] Layer with ID ${layerId} not found`);
+      ElMessage.warning(`未找到ID为 ${layerId} 的图层`);
+      return;
+    }
+
+    // Prepare settings form with current values
+    layerSettingsForm.value = {
+      id: layer.id,
+      name: layer.name || '未命名图层',
+      type: layer.type || 'FeatureLayer',
+      visible: !!layer.visible,  // Convert to boolean
+      opacity: layer.opacity || 1.0,
+      minScale: layer.minScale,
+      maxScale: layer.maxScale
+    };
+
+    // Show settings dialog
+    layerSettingsVisible.value = true;
+    console.log(`[${namespace}] Showing settings for layer ${layerId}`, layerSettingsForm.value);
+  } catch (error) {
+    console.error(`[${namespace}] Error showing layer settings:`, error);
+    ElMessage.error('打开图层设置失败');
+  }
+};
+
+// Function to apply layer settings
+const applyLayerSettings = () => {
+  try {
+    // Use layerSettingsForm directly
+    if (!layerSettingsForm.value || !layerSettingsForm.value.id) {
+      console.warn(`[${namespace}] Cannot apply settings: Invalid layer settings form`);
+      return;
+    }
+    
+    const layerId = layerSettingsForm.value.id;
+    const layerIndex = layers.value.findIndex(l => l.id === layerId);
+    
+    if (layerIndex === -1) {
+      console.warn(`[${namespace}] Cannot apply settings: Layer with ID ${layerId} not found`);
+      return;
+    }
+    
+    console.log(`[${namespace}] Applying settings to layer ${layerId}:`, layerSettingsForm.value);
+    
+    // Apply settings to the layer in the array
+    const layer = layers.value[layerIndex];
+    layer.opacity = layerSettingsForm.value.opacity;
+    layer.visible = layerSettingsForm.value.visible;
+    layer.name = layerSettingsForm.value.name;
+    layer.type = layerSettingsForm.value.type || layer.type;
+    layer.minScale = layerSettingsForm.value.minScale;
+    layer.maxScale = layerSettingsForm.value.maxScale;
+    
+    // Update the layer in the map if it exists
+    const key = String(layerId);
+    if (map && layerInstanceMap.has(key)) {
+      const layerInstance = layerInstanceMap.get(key);
+      if (layerInstance) {
+        console.log(`[${namespace}] Updating layer instance with new settings:`, layer);
+        
+        // Update layer properties in the map
+        layerInstance.visible = layer.visible;
+        if ('opacity' in layerInstance) {
+          layerInstance.opacity = layer.opacity;
+        }
+        if ('title' in layerInstance) {
+          layerInstance.title = layer.name;
+        }
+        
+        // If visibility changed, toggle the layer visibility
+        toggleLayerVisibility(layerId, layer.visible);
+      }
+    }
+    
+    // Close the dialog
+    layerSettingsVisible.value = false;
+    ElMessage.success(`图层 ${layer.name} 设置已更新`);
+  } catch (error) {
+    console.error(`[${namespace}] Error applying layer settings:`, error);
+    ElMessage.error('应用图层设置失败');
+  }
+};
+
+
+// Function to switch basemap
+// [REMOVED] Duplicate switchBasemap. See robust version below.
+
+// Function to add a demo layer to the map for testing
+const addDemoLayer = () => {
+  console.log(`[${namespace}] Adding demo layer to map...`);
+  
+  // Create multiple demo layers to demonstrate different types
+  const demoLayers: MapLayer[] = [
+    {
+      id: 9001,
+      name: '城市图层 (Demo)',
+      type: 'FeatureLayer',
+      url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/World_Cities/FeatureServer/0',
+      visible: true,
+      opacity: 0.8,
+      sourceId: null
+    },
+    {
+      id: 9002,
+      name: '道路图层 (Demo)',
+      type: 'FeatureLayer',
+      url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_Freeway_System/FeatureServer/0',
+      visible: true,
+      opacity: 0.7,
+      sourceId: null
+    },
+    {
+      id: 9003,
+      name: '区域图层 (Demo)',
+      type: 'FeatureLayer',
+      url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_States_Generalized/FeatureServer/0',
+      visible: true,
+      opacity: 0.6,
+      sourceId: null
+    }
+  ];
+  
+  // Add all demo layers to the layers array
+  layers.value = demoLayers;
+  
+  // Add each demo layer to the map if available
+  if (map && mapView) {
+    demoLayers.forEach(layer => addLayerToMap(layer));
+  }
+};
+
+// Function to add a layer to the map
+const addLayerToMap = async (layer: MapLayer) => {
+  if (!map || !mapView) {
+    console.warn(`[${namespace}] Cannot add layer: Map not initialized`);
+    return;
+  }
+  
+  try {
+    console.log(`[${namespace}] Adding layer to map:`, layer);
+    
+    // Check if layer already exists, if so, update visibility and return
+    const key = String(layer.id);
+    if (layerInstanceMap.has(key)) {
+      const existingLayer = layerInstanceMap.get(key);
+      if (existingLayer) {
+        console.log(`[${namespace}] Layer already exists, updating visibility to ${layer.visible}`);
+        existingLayer.visible = layer.visible;
+        return;
+      }
+    }
+    
+    // If we don't have a URL for non-graphics layers, show warning and return
+    if (!layer.url && layer.type.toLowerCase() !== 'graphics' && layer.type.toLowerCase() !== 'graphicslayer') {
+      console.warn(`[${namespace}] Layer URL is required for non-graphics layers: ${layer.name}`);
+      ElMessage.warning(`图层 ${layer.name} 缺少URL，无法添加`);
+      return;
+    }
+    
+    // Make sure required ESRI modules are loaded
+    const modules = await loadModulePromise([
+        'esri/layers/FeatureLayer',
+        'esri/layers/GraphicsLayer',
+        'esri/layers/MapImageLayer',
+        'esri/layers/VectorTileLayer',
+        'esri/layers/WMSLayer',
+        'esri/layers/WMTSLayer',
+        'esri/layers/WebTileLayer'
+    ]);
+    
+    // Extract modules for easier use
+    const [
+      FeatureLayer, 
+      GraphicsLayer, 
+      MapImageLayer, 
+      VectorTileLayer,
+      WMSLayer,
+      WMTSLayer,
+      WebTileLayer
+    ] = modules;
+    
+    // Create the layer based on its type
+    let layerInstance;
+    
+    // Normalize layer type for consistent handling
+    const layerType = (layer.type || 'feature').toLowerCase();
+    
+    console.log(`[${namespace}] Creating layer of type: ${layerType} with url: ${layer.url}`);
+    
+    // Create layer options with appropriate properties
+    const layerOptions = {
+      url: layer.url,
+      visible: layer.visible,
+      opacity: layer.opacity || 1.0,
+      title: layer.name || 'Unnamed Layer',
+      // Add any additional properties from layer.config if it exists
+      ...(layer.config && typeof layer.config === 'string' ? JSON.parse(layer.config) : {})
+    };
+    
+    // Create appropriate layer based on type
+    try {
+      switch (layerType) {
+        case 'feature':
+        case 'featurelayer':
+          layerInstance = new FeatureLayer(layerOptions);
+          break;
+        case 'graphics':
+        case 'graphicslayer':
+          // Graphics layers don't need a URL
+          layerInstance = new GraphicsLayer({
+            visible: layer.visible,
+            opacity: layer.opacity || 1.0,
+            title: layer.name
+          });
+          break;
+        case 'mapimage':
+        case 'mapimagelayer':
+          layerInstance = new MapImageLayer(layerOptions);
+          break;
+        case 'vectortile':
+        case 'vector-tile':
+        case 'vectortilelayer':
+          layerInstance = new VectorTileLayer(layerOptions);
+          break;
+        case 'wms':
+        case 'wmslayer':
+          layerInstance = new WMSLayer(layerOptions);
+          break;
+        case 'wmts':
+        case 'wmtslayer':
+          layerInstance = new WMTSLayer(layerOptions);
+          break;
+        case 'webtile':
+        case 'webtilelayer':
+        case 'basemap':
+          // For WebTileLayer, use urlTemplate instead of url
+          layerInstance = new WebTileLayer({
+            ...layerOptions,
+            urlTemplate: layer.url
+          });
+          break;
+        default:
+          // Default to FeatureLayer as fallback
+          console.warn(`[${namespace}] Unknown layer type: ${layerType}, defaulting to FeatureLayer`);
+          layerInstance = new FeatureLayer(layerOptions);
+      }
+    } catch (layerError) {
+      console.error(`[${namespace}] Error creating layer instance for ${layer.name}:`, layerError);
+      // Try fallback to FeatureLayer if it's not already a FeatureLayer
+      if (layerType !== 'feature' && layerType !== 'featurelayer') {
+        console.log(`[${namespace}] Trying fallback to FeatureLayer for ${layer.name}`);
+        try {
+          layerInstance = new FeatureLayer(layerOptions);
+        } catch (fallbackError) {
+          console.error(`[${namespace}] Fallback failed:`, fallbackError);
+          ElMessage.error(`添加图层失败: ${layer.name} - 类型不支持`);
+          return;
+        }
+      } else {
+        ElMessage.error(`添加图层失败: ${layer.name} - ${layerError.message}`);
+        return;
+      }
+    }
+    
+    // Add to map
+    map.add(layerInstance);
+    
+    // Store reference to layer instance using string key
+    layerInstanceMap.set(key, layerInstance);
+    
+    console.log(`[${namespace}] Layer ${layer.name} added successfully`);
+  } catch (error) {
+    console.error(`[${namespace}] Error adding layer to map:`, error);
+    ElMessage.error(`添加图层失败: ${layer.name} - ${error.message || '未知错误'}`);
+  }
+};
+
+// Function to add a demo datasource
+const addDemoDatasource = () => {
+  console.log(`[${namespace}] Adding demo datasource...`);
+  
+  // Create demo datasource
+  const demoDatasource = {
+    id: 9999,
+    name: '演示数据源 (Demo)',
+    type: 'ArcGIS',
+    url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services',
+    visible: true,
+    username: '',
+    password: ''
+  };
+  datasources.value = [demoDatasource];
+  
+  // Add to map if initialized
+  if (map && mapView) {
+    addDatasourceToMap(demoDatasource);
+  }
+};
+
+// Function to add a datasource to the map
+const addDatasourceToMap = (datasource: any) => {
+  if (!map || !mapView) {
+    console.warn(`[${namespace}] Cannot add datasource: Map not initialized`);
+    return;
+  }
+  
+  console.log(`[${namespace}] Adding datasource to map (reference only):`, datasource.name);
+  
+  // In a real implementation, you would typically:  
+  // 1. Connect to the datasource
+  // 2. Query available layers
+  // 3. Allow user to add those layers to the map
+  
+  // For demo purposes, we'll just show a message
+  ElMessage.success(`数据源 ${datasource.name} 已准备好使用`);
+};
+
+// Create a promise-based loader for ESRI modules
+const loadModulePromise = (moduleNames: string[]) => {
+  console.log('[loadModulePromise] Requesting modules:', moduleNames);
+  return new Promise((resolve, reject) => {
+    if (!window.require) {
+      console.error('ArcGIS require not available');
+      reject('ArcGIS require not available');
+      return;
+    }
+    let finished = false;
+    // Timeout after 10s if neither callback fires
+    const timeoutId = setTimeout(() => {
+      if (!finished) {
+        console.error('[loadModulePromise] Timeout: require callback not fired after 10s.');
+        reject('ArcGIS require callback timeout');
+      }
+    }, 10000);
+    try {
+      window.require(
+        moduleNames,
+        (...modules: any[]) => {
+          finished = true;
+          clearTimeout(timeoutId);
+          console.log('[loadModulePromise] Modules loaded:', modules);
+          resolve(modules);
+        },
+        (err: any) => {
+          finished = true;
+          clearTimeout(timeoutId);
+          console.error('[loadModulePromise] Error loading modules:', err);
+          reject(err);
+        }
+      );
+    } catch (e) {
+      finished = true;
+      clearTimeout(timeoutId);
+      console.error('[loadModulePromise] Exception in require:', e);
+      reject(e);
+    }
+  });
+};
+
+// Initialize ArcGIS map after API and CSS are loaded
+onMounted(() => {
+  console.log('[onMounted] Starting WebGIS map initialization...');
+  loadArcGISCss();
+  console.log('[onMounted] 1. Loading ArcGIS CSS...');
+  loadArcGISApi().then(() => {
+    console.log('[onMounted] 2. ArcGIS JS API loaded successfully');
+    // Now safe to initialize the map
+    initMap();
+  }).catch(err => {
+    console.error('ArcGIS JS API failed to load:', err);
+    ElMessage.error('ArcGIS 地图脚本加载失败，请检查网络或刷新重试');
+  });
+});
+
+
+// Define emits for component events
+const emit = defineEmits(['map-ready']);
+// Map and view references
+let map: any = null;
+let mapView: any = null;
+// Store references to layer instances by their ID
+// Use string keys for layerInstanceMap to avoid type and redeclaration issues
+const layerInstanceMap = new Map<string, any>();
+
+// Storage for layers and datasources
+const layers = ref<MapLayer[]>([]);
+const datasources = ref<any[]>([]);
+
+// Map configuration state is now handled by the MapConfig component
+
+// Datasource state variables
+const activeDatasourceId = ref<number | null>(null);
+const activeDataSource = ref<any>(null);
+
+// Map configuration handler functions
+const handleApplyMapConfig = (config) => {
+  if (!mapReady.value || !mapView || !config) {
+    ElMessage.warning('地图尚未准备好或配置无效');
+    return;
+  }
+  
+  try {
+    // Set center and zoom
+    mapView.goTo({
+      center: [config.centerLongitude, config.centerLatitude],
+      zoom: config.zoomLevel
+    });
+    
+    // Change basemap if specified
+    if (map && config.basemapType) {
+      console.log(`[${namespace}] Changing basemap from ${map.basemap.id} to ${config.basemapType}`);
+      // Use proper ArcGIS basemap methods
+      try {
+        // First try to use switchBasemap function for proper handling
+        switchBasemap(config.basemapType);
+      } catch (e) {
+        // Fallback to direct assignment 
+        console.log(`[${namespace}] Fallback to direct basemap assignment: ${config.basemapType}`);
+        map.basemap = config.basemapType;
+        if (typeof currentBasemap !== 'undefined' && currentBasemap && currentBasemap.value !== undefined) {
+          currentBasemap.value = config.basemapType;
+        }
+      }
+    }
+    
+    console.log(`[${namespace}] Applied map configuration:`, config);
+    ElMessage.success('地图配置已应用');
+  } catch (error) {
+    console.error(`[${namespace}] Failed to apply map configuration:`, error);
+    ElMessage.error('应用地图配置失败');
+  }
+};
+
+const handleMapConfigSaved = (config) => {
+  console.log(`[${namespace}] Map configuration saved:`, config);
+  // Could refresh layer list or other components if needed
+};
+
+const handleMapConfigDeleted = () => {
+  console.log(`[${namespace}] Map configuration deleted`);
+  // Could refresh related components if needed
+};
+
+// Quick save map configuration handler
+const handleQuickSaveMapConfig = () => {
+  if (!mapReady.value || !mapView) {
+    ElMessage.warning('地图尚未准备好');
+    return;
+  }
+  
+  // Support multi-tenancy by getting tenant ID
+  const tenantId = localStorage.getItem('tenantId') || '1';
+  console.log(`[${namespace}] Quick saving map configuration for tenant ${tenantId}`);
+  
+  ElMessageBox.prompt('请输入地图配置名称', '保存当前视图', {
+    confirmButtonText: '保存',
+    cancelButtonText: '取消',
+    inputPattern: /^.+$/,
+    inputErrorMessage: '配置名称不能为空'
+  }).then(({ value }) => {
+    const center = mapView.center;
+    
+    const newConfig = {
+      name: value,
+      centerLongitude: center.longitude,
+      centerLatitude: center.latitude,
+      zoomLevel: mapView.zoom,
+      basemapType: map.basemap.id,
+      enabled: true
+    };
+    
+    // Use the imported API directly 
+    MapApi.createMapSetting(newConfig).then((response) => {
+      console.log(`[${namespace}] Map setting saved successfully:`, response);
+      ElMessage.success('地图配置已保存');
+      // Refresh the MapConfig component by triggering sidebar toggle
+      sidePanelOpen.value = true;
+    }).catch(error => {
+      console.error(`[${namespace}] Failed to save map configuration:`, error);
+      ElMessage.error('保存地图配置失败');
+    });
+  }).catch(() => {
+    // User canceled the prompt
+  });
+};
+
+// Datasource handler functions
+const handleDatasourceChange = (datasource) => {
+  console.log(`[${namespace}] Selected datasource changed:`, datasource);
+};
+
+// Function to open side panel and ensure layers are loaded
+const openSidePanel = () => {
+  sidePanelOpen.value = true;
+  
+  // Ensure the layers tab is opened and layers are loaded
+  setTimeout(() => {
+    // Add the layers tab to active collapses if not already there
+    if (!activeCollapses.value.includes('layers')) {
+      activeCollapses.value = [...activeCollapses.value, 'layers'];
+    }
+    
+    // Load layers if none are loaded yet
+    if (layers.value.length === 0) {
+      manualLoadLayers();
+    }
+  }, 300);
+};
+
+// Manual function to load layers from the Layer Management
+const manualLoadLayers = async () => {
+  try {
+    // Support multi-tenancy as required by system
+    const tenantId = localStorage.getItem('tenantId') || '1';
+    console.log(`[${namespace}] Manually loading layers for tenant ${tenantId}...`);
+    
+    ElMessage.info('正在加载图层列表...');
+    
+    // Force the layers panel to be open
+    if (!activeCollapses.value.includes('layers')) {
+      activeCollapses.value = [...activeCollapses.value, 'layers'];
+    }
+    
+    // First clear existing layers from map
+    if (map && layerInstanceMap.size > 0) {
+      console.log(`[${namespace}] Clearing existing layers from map...`);
+      layerInstanceMap.forEach((layer, key) => {
+        try {
+          map.remove(layer);
+        } catch (e) {
+          console.warn(`[${namespace}] Error removing layer ${key}:`, e);
+        }
+      });
+      layerInstanceMap.clear();
+    }
+    
+    // Call API to get all layers from Layer Management
+    const res = await getLayerList();
+    console.log(`[${namespace}] Manual layer load response:`, res);
+    
+    let layerData: any[] = [];
+    if (res && 'data' in res) {
+      if (Array.isArray(res.data)) {
+        layerData = res.data;
+      } else if (res.data && 'list' in res.data && Array.isArray(res.data.list)) {
+        layerData = res.data.list;
+      }
+    } else if (res && 'list' in res && Array.isArray(res.list)) {
+      layerData = res.list;
+    } else if (Array.isArray(res)) {
+      layerData = res;
+    }
+    
+    if (layerData.length > 0) {
+      // Ensure proper property formatting for each layer
+      layers.value = layerData.map(layer => ({
+        id: Number(layer.id || 0),
+        name: typeof layer.name === 'string' && layer.name ? layer.name : 'Unnamed Layer',
+        type: String(layer.type || 'FeatureLayer'), // Default to FeatureLayer if not specified
+        visible: typeof layer.visible === 'boolean' ? layer.visible : true,
+        opacity: Number(layer.opacity || 1),
+        url: layer.url || '',
+        datasourceId: layer.datasourceId || null
+      }));
+      
+      // Add all layers to the map with proper visibility
+      if (map && mapView) {
+        console.log(`[${namespace}] Adding loaded layers to map...`);
+        layers.value.forEach(layer => {
+          addLayerToMap(layer);
+        });
+      }
+      
+      ElMessage.success(`已加载 ${layers.value.length} 个图层`);
+    } else {
+      ElMessage.warning('未找到任何图层，使用示例数据');
+      
+      // Create demo layers with proper properties for ArcGIS
+      layers.value = [
+        { id: 1, name: '示例点图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/World_Cities/FeatureServer/0', visible: true },
+        { id: 2, name: '示例线图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_Freeway_System/FeatureServer/0', visible: true },
+        { id: 3, name: '示例面图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_States_Generalized/FeatureServer/0', visible: true }
+      ];
+      
+      // Add demo layers to map
+      if (map && mapView) {
+        layers.value.forEach(layer => addLayerToMap(layer));
+      }
+    }
+  } catch (error) {
+    console.error(`[${namespace}] Error loading layers:`, error);
+    ElMessage.error('加载图层失败，使用示例数据');
+    
+    // Create demo layers with proper properties for ArcGIS
+    layers.value = [
+      { id: 1, name: '示例点图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/World_Cities/FeatureServer/0', visible: true },
+      { id: 2, name: '示例线图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_Freeway_System/FeatureServer/0', visible: true },
+      { id: 3, name: '示例面图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_States_Generalized/FeatureServer/0', visible: true }
+    ];
+    
+    // Add demo layers to map
+    if (map && mapView) {
+      layers.value.forEach(layer => addLayerToMap(layer));
+    }
+  }
+};
+
+const handleActivateDatasource = async (datasource) => {
+  if (!datasource || !datasource.id) {
+    ElMessage.warning('无效的数据源');
+    return;
+  }
+  
+  try {
+    console.log(`[${namespace}] Switching to datasource:`, datasource.name);
+    activeDatasourceId.value = datasource.id;
+    activeDataSource.value = datasource;
+    
+    // Support multi-tenancy
+    const tenantId = localStorage.getItem('tenantId') || '1';
+    console.log(`[${namespace}] Using tenant ID:`, tenantId);
+    
+    // Refresh layers based on the new datasource
+    await refreshLayersForDatasource(datasource.id);
+    
+    ElMessage.success(`已切换到数据源: ${datasource.name}`);
+  } catch (error) {
+    console.error(`[${namespace}] Failed to switch datasource:`, error);
+    ElMessage.error('切换数据源失败');
+  }
+};
+
+const handleDatasourceTest = (result) => {
+  const { id, success } = result;
+  console.log(`[${namespace}] Datasource connection test for ID ${id}:`, success ? 'Success' : 'Failed');
+};
+
+// Refresh layers from the Layer Management (图层管理) with enhanced multi-tenancy support
+const refreshLayersForDatasource = async (datasourceId) => {
+  if (!datasourceId) return;
+  
+  try {
+    // Support multi-tenancy with proper tenant ID handling
+    const tenantId = localStorage.getItem('tenantId') || '1';
+    console.log(`[${namespace}] Refreshing layers from Layer Management for tenant ${tenantId}`);
+    
+    // Get all layers from Layer Management (图层管理) instead of filtering by datasource
+    // This follows the system design where Layer Control (图层控制) should get layers from 
+    // Layer Management (图层管理) instead of directly from the datasource
+    const res = await getLayerList();
+    
+    // Process the response based on different possible response formats
+    let layerData: any[] = [];
+    if (res) {
+      if ('data' in res) {
+        if (Array.isArray(res.data)) {
+          layerData = res.data;
+        } else if (res.data && typeof res.data === 'object' && 'list' in res.data && Array.isArray(res.data.list)) {
+          layerData = res.data.list;
+        }
+      } else if ('list' in res && Array.isArray(res.list)) {
+        layerData = res.list;
+      } else if (Array.isArray(res)) {
+        layerData = res;
+      }
+    }
+    
+    console.log(`[${namespace}] Loaded ${layerData.length} layers from Layer Management`);
+    
+    // Update our layer list with all layers from Layer Management
+    if (layerData.length > 0) {
+      // Process all layers from Layer Management
+      const newLayers = layerData.map(layer => ({
+        ...layer,
+        // Set initial visibility based on whether the layer belongs to the active datasource
+        visible: !layer.datasourceId || layer.datasourceId === datasourceId,
+        // Keep the original datasourceId from Layer Management
+        datasourceId: layer.datasourceId
+      }));
+      
+      // Update the layers list with all layers from Layer Management
+      layers.value = newLayers;
+      
+      // Force refresh of layer UI by ensuring the layers tab is visible
+      if (!activeCollapses.value.includes('layers')) {
+        activeCollapses.value = [...activeCollapses.value, 'layers'];
+      }
+      
+      console.log(`[${namespace}] Updated layer list with ${layers.value.length} layers`);
+      ElMessage.success(`已加载 ${layers.value.length} 个图层`);
+    } else {
+      console.warn(`[${namespace}] No layers found for datasource ID ${datasourceId}, adding demo layers`);
+      // Add demo layers as a fallback
+      layers.value = [
+        {
+          id: 1,
+          name: '示例点图层',
+          type: 'point',
+          visible: true,
+          datasourceId: datasourceId
+        },
+        {
+          id: 2,
+          name: '示例线图层',
+          type: 'line',
+          visible: true,
+          datasourceId: datasourceId
+        },
+        {
+          id: 3,
+          name: '示例面图层',
+          type: 'polygon',
+          visible: true,
+          datasourceId: datasourceId
+        }
+      ];
+      ElMessage.info('使用示例图层数据');
+    }
+  } catch (error) {
+    console.error(`[${namespace}] Failed to refresh layers for datasource:`, error);
+    ElMessage.error('刷新图层失败，使用示例数据');
+    
+    // Fallback to demo layers on error
+    layers.value = [
+      {
+        id: 1,
+        name: '示例点图层',
+        type: 'point',
+        visible: true,
+        datasourceId: datasourceId
+      },
+      {
+        id: 2,
+        name: '示例线图层',
+        type: 'line',
+        visible: true,
+        datasourceId: datasourceId
+      }
+    ];
+  }
+};
+// UI state variables
+const mapViewRef = ref<any>(null); // Store the ArcGIS MapView instance, not HTMLElement
+const activeCollapses = ref<string[]>([]); // Start with all panels collapsed for a cleaner UI
+const errorOccurred = ref<boolean>(false); // Always boolean
+const loading = ref<boolean>(true);
+
+// Map configuration state is now handled by MapConfig component
+const loadingProgress = ref<number>(0);
+
+// Panel and measurement widget state
+const sidePanelOpen = ref<boolean>(false); // Always boolean
+let activeWidget: any = null;
+let distanceMeasurement: any = null;
+let areaMeasurement: any = null;
+
+// Initialize map function
+const initMap = async () => {
+  console.log(`[${namespace}] [initMap] Called with props:`, props);
+  try {
+    // Check if container exists and has size
+    const container = document.getElementById('mapViewDiv');
+    if (!container || !(container instanceof HTMLElement)) {
+      console.error(`[${namespace}] [initMap] mapViewDiv container not found or not a valid HTMLElement!`, container);
+      ElMessage.error('地图容器未找到或不是有效的HTML元素 (mapViewDiv)');
+      return;
+    }
+    console.log(`[${namespace}] [initMap] mapViewDiv container found:`, container);
+    const rect = container.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) {
+      console.warn(`[${namespace}] [initMap] mapViewDiv has zero width or height! rect:`, rect);
+      ElMessage.warning('地图容器尺寸为零，地图无法显示');
+      // Optionally set a default height
+      container.style.minHeight = '480px';
+      container.style.width = '100%';
+    }
+
+    // Apply tenant context for multi-tenancy 
+    const tenantId = localStorage.getItem('tenantId') || '1';
+    
+    // Cache basemap selection in localStorage for faster loading on subsequent visits
+    const cachedBasemapKey = `basemap_preference_${tenantId}`;
+    let basemapToUse = localStorage.getItem(cachedBasemapKey) || props.initialBasemap;
+    
+    const validBasemaps = ['osm', 'streets', 'satellite', 'hybrid', 'topo', 'openstreetmap'];
+    if (!validBasemaps.includes(basemapToUse)) {
+      console.warn(`[${namespace}] [initMap] Invalid basemap: ${basemapToUse}, falling back to 'osm'`);
+      basemapToUse = 'osm';
+    }
+    
+    // Save the selected basemap for faster loading next time
+    localStorage.setItem(cachedBasemapKey, basemapToUse);
+
+    console.log(`[${namespace}] Initializing map...`);
+    // Load required modules
+    // Type assertion to fix 'unknown' is not iterable error
+    const [Map, MapView, Basemap, LayerList, Search, ScaleBar] = await loadModulePromise([
+      'esri/Map',
+      'esri/views/MapView',
+      'esri/Basemap',
+      'esri/widgets/LayerList',
+      'esri/widgets/Search',
+      'esri/widgets/ScaleBar'
+    ]) as [any, any, any, any, any, any];
+    // Create map with initial basemap and optimization for faster loading
+    map = new Map({
+      basemap: basemapToUse,
+      ground: 'world-elevation' // Pre-load elevation data for better performance
+    });
+    
+    // Create map view with performance optimizations
+    if (!container) {
+      console.error(`[${namespace}] [initMap] mapViewDiv container is missing!`);
+      ElMessage.error('地图容器未找到 (mapViewDiv)');
+      return;
+    }
+    
+    // Support multi-tenancy with tenant-specific map configuration
+    // Note: we're already using the tenantId from above
+    
+    mapView = new MapView({
+      container: 'mapViewDiv',
+      map: map,
+      zoom: props.initialZoom,
+      center: props.initialCenter,
+      constraints: {
+        snapToZoom: false
+      },
+      // Performance optimizations
+      popup: {
+        dockEnabled: false,
+        dockOptions: {
+          buttonEnabled: false,
+          breakpoint: false
+        }
+      },
+      // Improve performance by disabling unnecessary features initially
+      highlightOptions: {
+        fillOpacity: 0.2,
+        color: [0, 255, 255, 1]
+      },
+      // Reduce quality during navigation for better performance
+      qualityProfile: "low",
+      // Set loader timing to optimize perceived performance
+      loadingIndicatorEnabled: false
+    });
+    
+    // Add loading progress indicator
+    let loadingCount = 0;
+    mapView.when(() => {
+      // Remove the map loading indicator when view is ready
+      const loadingElement = document.getElementById('map-loading-indicator');
+      if (loadingElement) {
+        loadingElement.remove();
+      }
+      console.log(`[${namespace}] MapView initialized for tenant ${tenantId}`);
+    });
+    mapViewRef.value = mapView; // Ensure the composable receives the MapView instance
+    // Expose for debugging
+    window.map = map;
+    window.mapView = mapView;
+    console.log('[initMap] Map and MapView created:', map, mapView);
+    // setTimeout(() => {
+    //   if (mapView) {
+    //     mapView.resize();
+    //     mapView.container && console.log('MapView container:', mapView.container, mapView.container.clientWidth, mapView.container.clientHeight);
+    //   }
+    // }, 1500); // Manual resize not needed; ArcGIS handles this automatically.
+    // Add widgets
+    mapView.ui.add(new ScaleBar({
+      view: mapView,
+      unit: 'metric'
+    }), 'bottom-left');
+    mapView.ui.add(new Search({
+      view: mapView
+    }), 'top-right');
+    // Removed duplicate LayerList widget that was conflicting with our custom layer control in 地图设置
+    // Set initial map state
+    currentBasemap.value = basemapToUse;
+    mapReady.value = true;
+    
+    // Load default map setting when map is ready
+    loadDefaultMapSetting();
+    mapInitialized.value = true;
+    loading.value = false;
+    console.log(`[${namespace}] Map initialized successfully`);
+    ElMessage.success('地图初始化成功');
+    
+    // Map configurations are now handled by the MapConfig component
+    // Add Search widget ONLY when all modules and mapView are ready
+    if (window.esriModules) {
+      console.log('[webgis] esriModules keys:', Object.keys(window.esriModules));
+    } else {
+      console.warn('[webgis] esriModules is undefined');
+    }
+    addSearchWidgetToMapView();
+    // Once map is loaded, emit map-ready event
+    emit('map-ready', { map, mapView });
+    return { map, mapView };
+  } catch (error) {
+    console.error(`[${namespace}] Error initializing map:`, error);
+    ElMessage.error('地图初始化失败');
+    loading.value = false;
+    errorOccurred.value = true;
+    throw error;
+  }
+};
+
+const loadingMessage = ref<string>('加载中...'); // Always string
+const apiLoaded = ref<boolean>(false);
+const cssLoaded = ref<boolean>(false);
+const isMeasuringDistance = ref(false);
+const isMeasuringArea = ref(false);
+const mapReady = ref<boolean>(false);
+const mapInitialized = ref<boolean>(false);
+
+const layerSettingsForm = reactive<LayerSettings>({
+  id: 0,
+  name: '',
+  visible: true,
+  opacity: 1,
+  type: '',
+  minScale: undefined,
+  maxScale: undefined
+}); // Make sure type is always present
+
+
+
+// defaultMapCenter is already defined elsewhere
+
+// For ArcGIS basemap options
+const currentBasemap = ref(props.initialBasemap || 'osm');
+const basemapOptions = ref<BasemapOption[]>([
+  {
+    type: 'osm',
+    label: 'OpenStreetMap',
+    thumbnail: 'https://js.arcgis.com/4.25/esri/images/basemap/osm.jpg'
+  },
+  {
+    type: 'streets',
+    label: '街道地图',
+    thumbnail: 'https://js.arcgis.com/4.25/esri/images/basemap/streets.jpg'
+  },
+  {
+    type: 'satellite',
+    label: '卫星影像',
+    thumbnail: 'https://js.arcgis.com/4.25/esri/images/basemap/satellite.jpg'
+  },
+  {
+    type: 'hybrid',
+    label: '混合地图',
+    thumbnail: 'https://js.arcgis.com/4.25/esri/images/basemap/hybrid.jpg'
+  },
+  {
+    type: 'topo',
+    label: '地形图',
+    thumbnail: 'https://js.arcgis.com/4.25/esri/images/basemap/topo.jpg'
+  }
+]);
+
+
+
+
+// Lifecycle status tracking
+
+
+
+
+const zoomIn = () => {
+  if (mapView) {
+    const currentZoom = mapView.zoom || 1;
+    mapView.zoom = currentZoom + 1;
+  }
+};
+
+const zoomOut = () => {
+  if (mapView) {
+    const currentZoom = mapView.zoom || 4;
+    mapView.zoom = currentZoom - 1;
+  }
+};
+
+const homeExtent = () => {
+  if (mapView) {
+    mapView.goTo({
+      center: defaultMapCenter.value, // Use the default center from ref
+      zoom: 4
+    });
+  }
+};
+
+// Utility to clear measurement widgets and ensure only one is active
+const clearMeasurementWidgets = () => {
+  if (activeWidget && mapView) {
+    mapView.ui.remove(activeWidget);
+    activeWidget = null;
+  }
+  
+  // Also clean up any observers
+  if (mapView?.__distanceObserver) {
+    mapView.__distanceObserver.disconnect();
+  }
+  if (mapView?.__areaObserver) {
+    mapView.__areaObserver.disconnect();
+  }
+  
+  // Stop the translation timer
+  stopUiTranslationTimer();
+  
+  isMeasuringDistance.value = false;
+  isMeasuringArea.value = false;
+};
+
+// Start distance measurement tool
+// 启动距离测量工具
+const startMeasureDistance = async () => {
+  try {
+    // Check if map and view are ready
+    if (!map || !mapView || !mapReady.value) {
+      ElMessage.info('地图正在加载，请稍候再试');
+      return;
+    }
+    
+    // Make sure we clean up any existing measurement widgets
+    clearMeasurementWidgets();
+    
+    // Ensure the DistanceMeasurement2D module is loaded
+    if (!window.esriModules || !window.esriModules.DistanceMeasurement2D) {
+      console.log('[webgis] DistanceMeasurement2D module not loaded, attempting to load it');
+      try {
+        // Try to load the module if not already loaded
+        const modules = await loadModulePromise(['esri/widgets/DistanceMeasurement2D']) as any[];
+        // Make sure window.esriModules exists
+        if (!window.esriModules) {
+          window.esriModules = {} as any;
+        }
+        window.esriModules.DistanceMeasurement2D = modules[0];
+      } catch (error) {
+        console.error('[webgis] Failed to load DistanceMeasurement2D module:', error);
+        ElMessage.error('无法加载距离测量工具，请刷新页面后重试');
+        return;
+      }
+    }
+    
+    // Create the measurement widget with basic configuration
+    const DistanceMeasurement2D = window.esriModules!.DistanceMeasurement2D;
+    distanceMeasurement = new DistanceMeasurement2D({
+      view: mapView,
+      unit: 'kilometers'
+    });
+    
+    // Create a MutationObserver to localize the UI when DOM changes
+    const distanceObserver = new MutationObserver(() => {
+      // These are the text replacements we want to make
+      const translations = [
+        { en: 'Distance', zh: '距离' }, // 距离
+        { en: 'New measurement', zh: '新测量' }, // 新测量
+        { en: 'Unit', zh: '单位' }, // 单位
+        { en: 'Kilometers', zh: '公里' }, // 公里
+        { en: 'Meters', zh: '米' }, // 米
+        { en: 'Miles', zh: '英里' }, // 英里
+        { en: 'Feet', zh: '英尺' }, // 英尺
+        { en: 'Yards', zh: '码' }, // 码
+        { en: 'Start to measure by clicking in the map to place your first point', zh: '点击地图放置第一个点开始测量' }, // 点击地图放置第一个点开始测量
+        { en: 'Double-click to complete measurement', zh: '双击完成测量' }, // 双击完成测量
+        { en: 'Click to continue measurement', zh: '点击继续测量' }, // 点击继续测量
+        { en: 'Find address or place', zh: '搜索地址或地点' }, // 搜索地址或地点
+        { en: 'There are currently no items to display', zh: '当前没有要显示的内容' } // 当前没有要显示的内容
+      ];
+      
+      // Get all text nodes within the measurement widget
+      const measurementContainer = document.querySelector('.esri-distance-measurement-2d');
+      if (!measurementContainer) return;
+      
+      // Find and translate all elements with text content
+      Array.from(measurementContainer.querySelectorAll('*'))
+        .forEach(element => {
+          if (element.childNodes && element.childNodes.length > 0) {
+            for (const node of Array.from(element.childNodes)) {
+              if (node.nodeType === Node.TEXT_NODE && node.textContent) {
+                for (const translation of translations) {
+                  if (node.textContent.includes(translation.en)) {
+                    node.textContent = node.textContent.replace(
+                      new RegExp(translation.en, 'gi'), 
+                      translation.zh
+                    );
+                  }
+                }
+              }
+            }
+          }
+          
+          // Handle special cases like options in dropdown
+          if (element.tagName === 'OPTION' && element.textContent) {
+            for (const translation of translations) {
+              if (element.textContent.includes(translation.en)) {
+                element.textContent = element.textContent.replace(
+                  new RegExp(translation.en, 'gi'),
+                  translation.zh
+                );
+              }
+            }
+          }
+        });
+    });
+    
+    // Start observing with a delay to ensure widget is rendered
+    setTimeout(() => {
+      // Watch both the widget container and search container
+      const containers = [
+        document.querySelector('.esri-ui-top-right'),
+        document.querySelector('.esri-search'),
+        document.querySelector('.esri-view-root'),
+        document.querySelector('.esri-ui')
+      ];
+      
+      containers.forEach(container => {
+        if (container) {
+          distanceObserver.observe(container, { 
+            childList: true, 
+            subtree: true, 
+            characterData: true,
+            attributes: true
+          });
+          console.log(`[webgis] Distance measurement localization observer started for ${container.className}`);
+        }
+      });
+      
+      // Also directly translate any existing text
+      translateAllWidgets();
+    }, 200);
+    
+    // Store the observer for cleanup
+    mapView.__distanceObserver = distanceObserver;
+    
+    // Add the widget to the UI and start measuring
+    mapView.ui.add(distanceMeasurement, 'top-right');
+    distanceMeasurement.viewModel.start();
+    activeWidget = distanceMeasurement;
+    isMeasuringDistance.value = true;
+    isMeasuringArea.value = false;
+    ElMessage.success('请在地图上选择两点测量距离');
+    
+    // Start aggressive translation timer
+    startUiTranslationTimer();
+  } catch (error) {
+    console.error('[webgis] Error starting distance measurement:', error);
+    ElMessage.error('启动距离测量工具时出错');
+  }
+};
+
+// Start area measurement tool
+// 启动面积测量工具
+const startMeasureArea = async () => {
+  try {
+    // Check if map and view are ready
+    if (!map || !mapView || !mapReady.value) {
+      ElMessage.info('地图正在加载，请稍候再试');
+      return;
+    }
+    
+    // Make sure we clean up any existing measurement widgets
+    clearMeasurementWidgets();
+    
+    // Ensure the AreaMeasurement2D module is loaded
+    if (!window.esriModules || !window.esriModules.AreaMeasurement2D) {
+      console.log('[webgis] AreaMeasurement2D module not loaded, attempting to load it');
+      try {
+        // Try to load the module if not already loaded
+        const modules = await loadModulePromise(['esri/widgets/AreaMeasurement2D']) as any[];
+        // Make sure window.esriModules exists
+        if (!window.esriModules) {
+          window.esriModules = {} as any;
+        }
+        window.esriModules.AreaMeasurement2D = modules[0];
+      } catch (error) {
+        console.error('[webgis] Failed to load AreaMeasurement2D module:', error);
+        ElMessage.error('无法加载面积测量工具，请刷新页面后重试');
+        return;
+      }
+    }
+    
+    // Create the measurement widget with basic configuration
+    const AreaMeasurement2D = window.esriModules!.AreaMeasurement2D;
+    areaMeasurement = new AreaMeasurement2D({
+      view: mapView,
+      unit: 'square-kilometers'
+    });
+    
+    // Create a MutationObserver to localize the UI when DOM changes
+    const areaObserver = new MutationObserver(() => {
+      // These are the text replacements we want to make
+      const translations = [
+        { en: 'Area', zh: '面积' }, // 面积
+        { en: 'Perimeter', zh: '周长' }, // 周长
+        { en: 'New measurement', zh: '新测量' }, // 新测量
+        { en: 'Unit', zh: '单位' }, // 单位
+        { en: 'Square kilometers', zh: '平方公里' }, // 平方公里
+        { en: 'Square meters', zh: '平方米' }, // 平方米
+        { en: 'Square miles', zh: '平方英里' }, // 平方英里
+        { en: 'Acres', zh: '英亩' }, // 英亩
+        { en: 'Hectares', zh: '公顷' }, // 公顷
+        { en: 'Kilometers', zh: '公里' }, // 公里
+        { en: 'Meters', zh: '米' }, // 米
+        { en: 'Miles', zh: '英里' }, // 英里
+        { en: 'Feet', zh: '英尺' }, // 英尺
+        { en: 'Yards', zh: '码' }, // 码
+        { en: 'Start to measure by clicking in the map to place your first point', zh: '点击地图放置第一个点开始测量' }, // 点击地图放置第一个点开始测量
+        { en: 'Double-click to complete measurement', zh: '双击完成测量' }, // 双击完成测量
+        { en: 'Click to continue measurement', zh: '点击继续测量' }, // 点击继续测量
+        { en: 'Find address or place', zh: '搜索地址或地点' }, // 搜索地址或地点
+        { en: 'There are currently no items to display', zh: '当前没有要显示的内容' } // 当前没有要显示的内容
+      ];
+      
+      // Get measurement widget container
+      const measurementContainer = document.querySelector('.esri-area-measurement-2d');
+      if (!measurementContainer) return;
+      
+      // Find and translate all elements with text content
+      Array.from(measurementContainer.querySelectorAll('*'))
+        .forEach(element => {
+          if (element.childNodes && element.childNodes.length > 0) {
+            for (const node of Array.from(element.childNodes)) {
+              if (node.nodeType === Node.TEXT_NODE && node.textContent) {
+                for (const translation of translations) {
+                  if (node.textContent.includes(translation.en)) {
+                    node.textContent = node.textContent.replace(
+                      new RegExp(translation.en, 'gi'), 
+                      translation.zh
+                    );
+                  }
+                }
+              }
+            }
+          }
+          
+          // Handle special cases like options in dropdown
+          if (element.tagName === 'OPTION' && element.textContent) {
+            for (const translation of translations) {
+              if (element.textContent.includes(translation.en)) {
+                element.textContent = element.textContent.replace(
+                  new RegExp(translation.en, 'gi'),
+                  translation.zh
+                );
+              }
+            }
+          }
+        });
+    });
+    
+    // Start observing with a delay to ensure widget is rendered
+    setTimeout(() => {
+      // Watch both the widget container and search container
+      const containers = [
+        document.querySelector('.esri-ui-top-right'),
+        document.querySelector('.esri-search'),
+        document.querySelector('.esri-view-root'),
+        document.querySelector('.esri-ui')
+      ];
+      
+      containers.forEach(container => {
+        if (container) {
+          areaObserver.observe(container, { 
+            childList: true, 
+            subtree: true, 
+            characterData: true,
+            attributes: true
+          });
+          console.log(`[webgis] Area measurement localization observer started for ${container.className}`);
+        }
+      });
+      
+      // Also directly translate any existing text
+      translateAllWidgets();
+    }, 200);
+    
+    // Store the observer for cleanup
+    mapView.__areaObserver = areaObserver;
+    
+    // Add the widget to the UI and start measuring
+    mapView.ui.add(areaMeasurement, 'top-right');
+    areaMeasurement.viewModel.start();
+    activeWidget = areaMeasurement;
+    isMeasuringDistance.value = false;
+    isMeasuringArea.value = true;
+    ElMessage.success('请在地图上绘制多边形测量面积');
+    
+    // Start aggressive translation timer
+    startUiTranslationTimer();
+  } catch (error) {
+    console.error('[webgis] Error starting area measurement:', error);
+    ElMessage.error('启动面积测量工具时出错');
+  }
+};
+
+// Helper function to translate all UI elements to Chinese
+const translateAllWidgets = () => {
+  try {
+    // Comprehensive translations dictionary
+    const translations = [
+      // Search widget
+      { en: 'Find address or place', zh: '搜索地址或地点' },
+      { en: 'There are currently no items to display', zh: '当前没有要显示的内容' },
+      
+      // Measurement widgets - general
+      { en: 'Start to measure by clicking in the map to place your first point', zh: '点击地图放置第一个点开始测量' },
+      { en: 'Double-click to complete measurement', zh: '双击完成测量' },
+      { en: 'Click to continue measurement', zh: '点击继续测量' },
+      { en: 'New measurement', zh: '新测量' },
+
+      // Distance measurement
+      { en: 'Distance', zh: '距离' },
+      { en: 'Unit', zh: '单位' },
+      
+      // Area measurement
+      { en: 'Area', zh: '面积' },
+      { en: 'Perimeter', zh: '周长' },
+
+      // Units
+      { en: 'Square kilometers', zh: '平方公里' },
+      { en: 'Square meters', zh: '平方米' },
+      { en: 'Square miles', zh: '平方英里' },
+      { en: 'Acres', zh: '英亩' },
+      { en: 'Hectares', zh: '公顷' },
+      { en: 'Kilometers', zh: '公里' },
+      { en: 'Meters', zh: '米' },
+      { en: 'Miles', zh: '英里' },
+      { en: 'Feet', zh: '英尺' },
+      { en: 'Yards', zh: '码' }
+    ];
+    
+    // 1. Handle input placeholders specifically
+    const searchInputs = document.querySelectorAll('.esri-search__input');
+    searchInputs.forEach(input => {
+      if (input instanceof HTMLInputElement && input.placeholder.includes('Find address or place')) {
+        input.placeholder = '搜索地址或地点';
+      }
+    });
+    
+    // 2. Handle dropdown options
+    const options = document.querySelectorAll('option');
+    options.forEach(option => {
+      if (option.textContent) {
+        for (const translation of translations) {
+          if (option.textContent.includes(translation.en)) {
+            option.textContent = option.textContent.replace(
+              new RegExp(translation.en, 'gi'),
+              translation.zh
+            );
+          }
+        }
+      }
+    });
+    
+    // 3. Aggressively look for all text content that might be in English
+    // This uses a more direct approach to find and translate text in the DOM
+    const textElements = [
+      // Specific widget selectors
+      ...Array.from(document.querySelectorAll('.esri-distance-measurement-2d__measurement-label')),
+      ...Array.from(document.querySelectorAll('.esri-area-measurement-2d__measurement-label')),
+      ...Array.from(document.querySelectorAll('.esri-distance-measurement-2d__hint-text')),
+      ...Array.from(document.querySelectorAll('.esri-area-measurement-2d__hint-text')),
+      ...Array.from(document.querySelectorAll('.esri-widget__heading')),
+      ...Array.from(document.querySelectorAll('.esri-view-root .esri-widget')),
+      ...Array.from(document.querySelectorAll('.esri-menu__list-item')),
+      ...Array.from(document.querySelectorAll('.esri-ui-inner-container *')),
+      ...Array.from(document.querySelectorAll('.esri-popup__content')),
+      ...Array.from(document.querySelectorAll('.esri-ui-top-right *'))
+    ];
+    
+    // Process all found elements
+    textElements.forEach(element => {
+      if (element && element.childNodes && element.childNodes.length > 0) {
+        // Look through child nodes for text nodes (nodeType 3)
+        for (const node of Array.from(element.childNodes)) {
+          if (node.nodeType === Node.TEXT_NODE && node.textContent) {
+            let newText = node.textContent;
+            for (const translation of translations) {
+              if (newText.includes(translation.en)) {
+                newText = newText.replace(
+                  new RegExp(translation.en, 'gi'),
+                  translation.zh
+                );
+              }
+            }
+            if (newText !== node.textContent) {
+              node.textContent = newText;
+            }
+          }
+        }
+      }
+      
+      // Also check the element's own text content
+      if (element.textContent) {
+        for (const translation of translations) {
+          if (element.textContent.includes(translation.en)) {
+            console.log(`[webgis] Found text to translate: ${element.textContent}`);
+            try {
+              element.textContent = element.textContent.replace(
+                new RegExp(translation.en, 'gi'),
+                translation.zh
+              );
+            } catch (e) {
+              console.warn('[webgis] Error replacing text:', e);
+            }
+          }
+        }
+      }
+    });
+    
+    console.log('[webgis] Widget translation completed');
+  } catch (error) {
+    console.warn('[webgis] Error in widget translation:', error);
+  }
+};
+
+// Initialize a timer to periodically translate UI elements
+let uiTranslationTimer: number | null = null;
+
+// Function to start automatic UI translation
+const startUiTranslationTimer = () => {
+  if (uiTranslationTimer) {
+    clearInterval(uiTranslationTimer);
+  }
+  
+  // Translate immediately
+  translateAllWidgets();
+  
+  // Set up a timer to translate regularly
+  uiTranslationTimer = window.setInterval(() => {
+    translateAllWidgets();
+  }, 1000) as unknown as number; // Run every second to catch any new UI elements
+  
+  console.log('[webgis] Started automatic UI translation');
+};
+
+// Function to stop automatic UI translation
+const stopUiTranslationTimer = () => {
+  if (uiTranslationTimer) {
+    clearInterval(uiTranslationTimer);
+    uiTranslationTimer = null;
+    console.log('[webgis] Stopped automatic UI translation');
+  }
+};
+
+// --- Print Dialog State and Logic ---
+const {
+  printDialogVisible,
+  printOptions,
+  exportFormats,
+  paperSizes,
+  openPrintDialog,
+  executePrint
+} = usePrint(mapViewRef);
+
+// Replace printMap with openPrintDialog
+const printMap = openPrintDialog;
+
+// Handler to ensure executePrint uses latest printOptions
+const onPrintDialogPrint = () => {
+  executePrint();
+};
+
+// Toggle layer visibility by string key, with error handling
+const toggleLayerVisibility = (layerId: number, visible?: boolean) => {
+  try {
+    console.log(`[${namespace}] Toggling layer visibility for layer ID ${layerId}, visible:`, visible);
+    const key = String(layerId);
+    const layerIndex = layers.value.findIndex(l => l.id === layerId);
+    if (layerIndex === -1) {
+      console.warn(`[${namespace}] Layer with ID ${layerId} not found`);
+      return;
+    }
+    
+    const layer = layers.value[layerIndex];
+    // If visible is undefined, toggle the current visibility. Otherwise use the provided value
+    const newVisible = visible !== undefined ? visible : !layer.visible;
+    
+    // Update the model
+    layer.visible = newVisible;
+    
+    console.log(`[${namespace}] Setting layer ${layer.name} (ID:${layerId}) visibility to ${newVisible}. Type: ${layer.type}, URL: ${layer.url || 'none'}`);
+    
+    // Only continue if map exists
+    if (!map) {
+      console.warn(`[${namespace}] Map not initialized, visibility change will be applied when map is ready`);
+      return;
+    }
+    
+    // Handle the layer on the map
+    if (layerInstanceMap.has(key)) {
+      const layerInstance = layerInstanceMap.get(key);
+      if (layerInstance) {
+        console.log(`[${namespace}] Layer instance found, updating visibility to ${newVisible}`);
+        
+        // Force update visibility
+        try {
+          // First ensure the layer is in the map
+          if (!map.layers.includes(layerInstance)) {
+            console.log(`[${namespace}] Layer not in map, adding it back`);
+            map.add(layerInstance);
+          }
+          
+          // Set visibility directly on the layer instance
+          layerInstance.visible = newVisible;
+          console.log(`[${namespace}] Layer visibility updated successfully`);
+        } catch (updateError) {
+          console.error(`[${namespace}] Error updating layer visibility:`, updateError);
+          // If we can't update visibility, try removing and re-adding the layer
+          if (newVisible) {
+            console.log(`[${namespace}] Trying to recreate layer`);
+            map.remove(layerInstance);
+            layerInstanceMap.delete(key);
+            addLayerToMap(layer);
+          }
+        }
+      } else {
+        console.warn(`[${namespace}] Layer instance is null despite being in map`);
+        if (newVisible) {
+          layerInstanceMap.delete(key); // Remove the null reference
+          addLayerToMap(layer);
+        }
+      }
+    } else if (newVisible) {
+      // If layer instance doesn't exist but should be visible, add it to the map
+      console.log(`[${namespace}] Layer instance not found, creating new layer for ${layer.name}`);
+      addLayerToMap(layer);
+    }
+    
+    // Notify user of success
+    ElMessage.success(`图层 ${layer.name} 可见性已切换为${newVisible ? '显示' : '隐藏'}`);
+  } catch (error) {
+    console.error(`[${namespace}] Error toggling layer visibility:`, error);
+    ElMessage.error('切换图层可见性失败');
+  }
+};
+
+// Switch basemap with feedback
+const switchBasemap = (basemapId: string) => {
+  try {
+    if (!map) {
+      ElMessage.error('地图未初始化，无法切换底图');
+      return;
+    }
+    map.basemap = basemapId;
+    currentBasemap.value = basemapId;
+    ElMessage.success(`底图已切换为 ${basemapId}`);
+  } catch (error) {
+    console.error(`[${namespace}] Error switching basemap:`, error);
+    ElMessage.error('切换底图失败');
+  }
+};
+
+// Load all layers from Layer Management (图层管理)
+const loadAllLayersFromLayerManagement = async () => {
+  try {
+    // Support multi-tenancy per system requirements
+    const tenantId = localStorage.getItem('tenantId') || '1';
+    console.log(`[${namespace}] Loading all layers from Layer Management for tenant ${tenantId}...`);
+    
+    // Get all layers without filtering by datasource - this is the key change
+    // to ensure 图层控制 gets layers from 图层管理 instead of datasource
+    let res;
+    try {
+      res = await getLayerList();
+      console.log(`[${namespace}] Layer management API response:`, res);
+    } catch (apiError) {
+      console.error(`[${namespace}] API error when loading layers from Layer Management:`, apiError);
+      ElMessage.warning('加载图层列表遇到问题，将使用演示数据');
+      
+      // Create demo layers as fallback
+      layers.value = [
+        { id: 1, name: '示例点图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/World_Cities/FeatureServer/0', visible: true },
+        { id: 2, name: '示例线图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_Freeway_System/FeatureServer/0', visible: true },
+        { id: 3, name: '示例面图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_States_Generalized/FeatureServer/0', visible: true }
+      ];
+      
+      // Add demo layers to map
+      if (map && mapView) {
+        layers.value.forEach(layer => addLayerToMap(layer));
+      }
+      return;
+    }
+    
+    // Process the response according to various possible response formats
+    let layerData: any[] = [];
+    if (res) {
+      if ('data' in res) {
+        if (Array.isArray(res.data)) {
+          layerData = res.data;
+        } else if (res.data && typeof res.data === 'object' && 'list' in res.data && Array.isArray(res.data.list)) {
+          layerData = res.data.list;
+        }
+      } else if ('list' in res && Array.isArray(res.list)) {
+        layerData = res.list;
+      } else if (Array.isArray(res)) {
+        layerData = res;
+      }
+    }
+    
+    console.log(`[${namespace}] Loaded ${layerData.length} layers from Layer Management for tenant ${tenantId}`);
+    
+    // Update the layers array with all available layers
+    if (layerData.length > 0) {
+      // Format layers correctly ensuring they have the right properties
+      layers.value = layerData.map(layer => ({
+        id: Number(layer.id || 0),
+        name: typeof layer.name === 'string' && layer.name ? layer.name : 'Unnamed Layer',
+        type: String(layer.type || 'FeatureLayer'), // Default to FeatureLayer if not specified
+        visible: typeof layer.visible === 'boolean' ? layer.visible : true,
+        opacity: Number(layer.opacity || 1),
+        url: layer.url || '',
+        datasourceId: layer.datasourceId || null
+      }));
+      
+      // Make the layers tab visible to show the newly loaded layers
+      if (!activeCollapses.value.includes('layers')) {
+        activeCollapses.value = [...activeCollapses.value, 'layers'];
+      }
+      
+      console.log(`[${namespace}] Successfully loaded ${layers.value.length} layers from Layer Management`);
+      
+      // First add all layers to the map regardless of visibility
+      if (map && mapView) {
+        console.log(`[${namespace}] Adding all layers to map...`);
+        // Create all layer instances first (but potentially hidden)
+        layers.value.forEach(layer => {
+          // First remove any existing layer with same ID
+          const key = String(layer.id);
+          if (layerInstanceMap.has(key)) {
+            const existingLayer = layerInstanceMap.get(key);
+            if (existingLayer) {
+              try {
+                map.remove(existingLayer);
+              } catch (e) {
+                console.warn(`[${namespace}] Error removing existing layer:`, e);
+              }
+            }
+          }
+          // Then add the layer to the map
+          addLayerToMap(layer);
+        });
+      }
+    } else {
+      console.warn(`[${namespace}] No layers found in Layer Management, creating demo layers`);
+      // Create demo layers when none are found
+      layers.value = [
+        { id: 1, name: '示例点图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/World_Cities/FeatureServer/0', visible: true },
+        { id: 2, name: '示例线图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_Freeway_System/FeatureServer/0', visible: true },
+        { id: 3, name: '示例面图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_States_Generalized/FeatureServer/0', visible: true }
+      ];
+      
+      // Add demo layers to map
+      if (map && mapView) {
+        layers.value.forEach(layer => addLayerToMap(layer));
+      }
+    }
+  } catch (error) {
+    console.error(`[${namespace}] Failed to load layers from Layer Management:`, error);
+    // Create demo layers on error
+    layers.value = [
+      { id: 1, name: '示例点图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/World_Cities/FeatureServer/0', visible: true },
+      { id: 2, name: '示例线图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_Freeway_System/FeatureServer/0', visible: true },
+      { id: 3, name: '示例面图层', type: 'FeatureLayer', url: 'https://services.arcgis.com/P3ePLMYs2RVChkJx/arcgis/rest/services/USA_States_Generalized/FeatureServer/0', visible: true }
+    ];
+    
+    // Add demo layers to map
+    if (map && mapView) {
+      layers.value.forEach(layer => addLayerToMap(layer));
+    }
+  }
+};
+
+const loadLayers = async () => {
+  try {
+    if (!mapView) {
+      console.warn(`[${namespace}] Map view not ready, loading layers delayed`);
+      return;
+    }
+    console.log(`[${namespace}] Loading layers from API...`);
+    let res;
+    try {
+      // Add tenant header for multi-tenancy support
+      const tenantId = localStorage.getItem('tenantId') || '1';
+      console.log(`[${namespace}] Loading layers for tenant ${tenantId}...`);
+      
+      // Add query parameters to filter by active datasource if available
+      let params = {};
+      if (activeDatasourceId.value) {
+        params = { datasourceId: activeDatasourceId.value };
+        console.log(`[${namespace}] Filtering layers by datasource ID: ${activeDatasourceId.value}`);
+      }
+      
+      res = await getLayerList(params);
+      console.log(`[${namespace}] Layer API response for tenant ${tenantId}:`, res);
+    } catch (apiError) {
+      console.error(`[${namespace}] API error when loading layers:`, apiError);
+      ElMessage.warning(`加载图层列表遇到问题，将使用演示数据`);
+      addDemoLayer();
+      return;
+    }
+    // Handle different response structures with improved multi-tenancy support
+    let layerData: any[] = [];
+    if (res) {
+      // Get the current tenant ID for multi-tenancy support
+      const tenantId = localStorage.getItem('tenantId') || '1';
+      console.log(`[${namespace}] Processing layer data for tenant ${tenantId}`);
+      
+      if ('data' in res) {
+        if (Array.isArray(res.data)) {
+          layerData = res.data;
+        } else if (res.data && typeof res.data === 'object' && 'list' in res.data && Array.isArray(res.data.list)) {
+          layerData = res.data.list;
+        }
+      } else if ('list' in res && Array.isArray(res.list)) {
+        layerData = res.list;
+      } else if (Array.isArray(res)) {
+        layerData = res;
+      }
+      
+      // Log the number of layers found
+      console.log(`[${namespace}] Found ${layerData.length} layers for tenant ${tenantId}`);
+      
+      // If no layers found, add demo layers for better user experience
+      if (layerData.length === 0) {
+        console.warn(`[${namespace}] No layers found, adding demo layers`);
+        addDemoLayer();
+        return;
+      }
+    }
+    if (layerData.length > 0) {
+      layers.value = layerData.map((layer: any) => ({
+        ...layer,
+        id: Number(layer.id || 0),
+        name: typeof layer.name === 'string' && layer.name ? layer.name : 'Unnamed Layer',
+        type: String(layer.type || 'FeatureLayer'),
+        visible: typeof layer.visible === 'boolean' ? layer.visible : true,
+        opacity: Number(layer.opacity || 1),
+        url: layer.url || ''
+      }));
+      layers.value.forEach((layer) => {
+        if (layer.visible) {
+          addLayerToMap(layer);
+        }
+      });
+    } else {
+      addDemoLayer();
+    }
+  } catch (error) {
+    console.error(`[${namespace}] Error loading layers:`, error);
+    ElMessage.error(`加载图层失败`);
+    addDemoLayer();
+  }
+}
+
+const loadDatasources = async () => {
+  try {
+    const tenantId = localStorage.getItem('tenantId') || '1';
+    console.log(`[${namespace}] Loading datasources from API for tenant ${tenantId}...`);
+    let res;
+    try {
+      res = await getDatasourceList();
+      console.log(`[${namespace}] Datasource API response:`, res);
+    } catch (apiError) {
+      console.error(`[${namespace}] API error when loading datasources:`, apiError);
+      ElMessage.warning(`加载数据源列表遇到问题，将使用演示数据`);
+      addDemoDatasource();
+      return;
+    }
+    
+    // Handle different response structures
+    let datasourceData: any[] = [];
+    if (res && typeof res === 'object') {
+      if ('data' in res) {
+        if (Array.isArray(res.data)) {
+          // Structure: { data: [...datasources] }
+          datasourceData = res.data;
+        } else if (res.data && typeof res.data === 'object' && 'list' in res.data && Array.isArray(res.data.list)) {
+          // Structure: { data: { list: [...datasources] } }
+          datasourceData = res.data.list;
+        }
+      } else if ('list' in res && Array.isArray(res.list)) {
+        // Structure: { list: [...datasources] }
+        datasourceData = res.list;
+      } else if (Array.isArray(res)) {
+        // Structure: [...datasources]
+        datasourceData = res;
+      }
+    }
+    
+    if (datasourceData.length > 0) {
+      console.log(`[${namespace}] Found ${datasourceData.length} datasources in response`);
+      
+      // Transform datasource data to ensure consistent structure
+      datasources.value = datasourceData.map((datasource: any) => ({
+        ...datasource,
+        id: Number(datasource.id || 0),
+        name: String(datasource.name || 'Unnamed Datasource'),
+        type: String(datasource.type || 'FeatureDatasource'),
+        visible: datasource.visible ?? true,
+        opacity: Number(datasource.opacity || 1),
+        url: datasource.url || ''
+      }));
+
+      console.log(`[${namespace}] Datasources processed:`, datasources.value);
+      
+      // Add visible datasources to map
+      datasources.value.forEach((datasource) => {
+        if (datasource.visible) {
+          console.log(`[${namespace}] Adding visible datasource to map:`, datasource.name);
+          addDatasourceToMap(datasource);
+        }
+      });
+    } else {
+      console.warn(`[${namespace}] No datasources found in API response, adding demo datasource`);
+      addDemoDatasource();
+    }
+  } catch (error) {
+    console.error(`[${namespace}] Error loading datasources:`, error);
+    ElMessage.error(`加载数据源失败`);
+    addDemoDatasource();
+  }
+};
+
+// Define the loadingTimeoutId variable
+let loadingTimeoutId: number | null = null;
+
+onMounted(async () => {
+  console.log('[onMounted] Starting WebGIS map initialization...');
+  try {
+    // Ensure tenant ID is available (multi-tenancy support)
+    const tenantId = localStorage.getItem('tenantId') || '1';
+    console.log(`[${namespace}] Component mounted for tenant ${tenantId}, initializing...`);
+    console.log('[onMounted] 1. Loading ArcGIS CSS...');
+    loadingTimeoutId = window.setTimeout(() => {
+      if (loading.value) {
+        loadingProgress.value = 30;
+        loadingMessage.value = '加载时间较长，请耐心等待...';
+      }
+    }, 5000);
+
+    try {
+      // 1. Load ArcGIS CSS (singleton)
+      await loadArcGISCss();
+      console.log('[onMounted] 1. ArcGIS CSS loaded successfully');
+      loadingProgress.value = 20;
+
+      // 2. Load ArcGIS JS API (singleton)
+      console.log('[onMounted] 2. Loading ArcGIS JS API...');
+      loadingMessage.value = '加载ArcGIS JS API...';
+      await loadArcGISApi();
+      console.log('[onMounted] 2. ArcGIS JS API loaded successfully');
+
+      // 3. Now safe to load ArcGIS modules and initialize the map
+      console.log('[onMounted] 3. Loading ESRI modules...');
+      loadModules();
+
+    } catch (error) {
+      console.error(`[${namespace}] Initialization error:`, error);
+      ElMessage.error('加载地图组件失败，请刷新页面重试');
+      loading.value = false;
+      errorOccurred.value = true;
+    }
+  } catch (error) {
+    console.error(`[${namespace}] Initialization error:`, error);
+    ElMessage.error('加载地图组件失败，请刷新页面重试');
+    loading.value = false;
+    errorOccurred.value = true;
+  }
+});
+
+// Clean up resources when component is unmounted
+onBeforeUnmount(() => {
+  console.log(`[${namespace}] Component unmounting, cleaning up resources...`);
+  
+  if (loadingTimeoutId) {
+    clearTimeout(loadingTimeoutId);
+  }
+  
+  if (mapView) {
+    try {
+      mapView.destroy();
+    } catch (e) {
+      console.error(`[${namespace}] Error destroying mapView:`, e);
+    }
+  }
+  
+  if (map) {
+    try {
+      map.destroy();
+    } catch (e) {
+      console.error(`[${namespace}] Error destroying map:`, e);
+    }
+  }
+  
+  map = null;
+  mapView = null;
+});
+
+// Load ESRI modules
+const loadModules = () => {
+  console.log('[loadModules] Called');
+  if (!window.require) {
+    console.error(`[${namespace}] ArcGIS require function not available`);
+    return;
+  }
+  console.log('[loadModules] window.require is available, loading ESRI modules...');
+  loadingMessage.value = '加载ESRI模块...';
+  loadingProgress.value = 40;
+  
+  window.require([
+    'esri/Map',
+    'esri/views/MapView',
+    'esri/layers/FeatureLayer',
+    'esri/layers/TileLayer',
+    'esri/layers/ImageryLayer',
+    'esri/layers/MapImageLayer',
+    'esri/layers/WMSLayer',
+    'esri/Basemap',
+    'esri/widgets/BasemapGallery',
+    'esri/widgets/Expand',
+    'esri/widgets/Home',
+    'esri/widgets/Legend',
+    'esri/widgets/ScaleBar',
+    'esri/widgets/DistanceMeasurement2D',
+    'esri/widgets/AreaMeasurement2D',
+    'esri/widgets/Search' // <-- Ensure Search is loaded
+  ], async function(
+    Map, MapView, FeatureLayer, TileLayer, ImageryLayer, MapImageLayer, WMSLayer,
+    Basemap, BasemapGallery, Expand, Home, Legend, ScaleBar,
+    DistanceMeasurement2D, AreaMeasurement2D, Search
+  ) {
+    // Store modules globally
+    window.esriModules = {
+      Map, MapView, FeatureLayer, TileLayer, ImageryLayer, MapImageLayer, WMSLayer,
+      Basemap, BasemapGallery, Expand, Home, Legend, ScaleBar,
+      DistanceMeasurement2D, AreaMeasurement2D,
+      Search: Search, // <-- Fix: assign Search from argument
+      GraphicsLayer: null, // Add missing properties required by type
+      Graphic: null       // Add missing properties required by type
+    } as any; // Use type assertion to avoid TypeScript errors
+    
+    apiLoaded.value = true;
+    loadingProgress.value = 60;
+    console.log(`[${namespace}] 3. ArcGIS modules loaded successfully`);
+    console.log('[loadModules] Calling initMap...');
+    
+    try {
+      // 4. Initialize map
+      console.log(`[${namespace}] 4. Initializing map...`);
+    console.log('[initMap] About to run...');
+      loadingMessage.value = '初始化地图...';
+      await initMap();
+      // At this point, window.esriModules is guaranteed to be set
+      console.log('[webgis] [require callback] window.esriModules set:', !!window.esriModules, Object.keys(window.esriModules));
+      // Add Search widget now that all modules and mapView are ready
+      addSearchWidgetToMapView();
+      // Add demo layer if needed
+      if (layers.value.length === 0) {
+        addDemoLayer();
+      }
+    } catch (e) {
+      console.error(`[${namespace}] Error in map initialization:`, e);
+      ElMessage.error(`地图初始化失败：${e instanceof Error ? e.message : String(e)}`);
+      loading.value = false;
+      errorOccurred.value = true;
+    }
+  }, function(error) {
+    console.error(`[${namespace}] Failed to load ESRI modules:`, error);
+    ElMessage.error(`加载ESRI模块失败：${error instanceof Error ? error.message : String(error)}`);
+    loading.value = false;
+    errorOccurred.value = true;
+  });
+};
+
+// Define the CSS loading function
+const loadArcGISCss = (): Promise<void> => {
+  return new Promise<void>((resolve, reject) => {
+    // Check if CSS is already loaded
+    const existingLinks = document.querySelectorAll('link[href*="arcgis"]');
+    
+    if (existingLinks.length === 0) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = 'https://js.arcgis.com/4.25/esri/themes/light/main.css';
+      link.onload = () => {
+        console.log(`[${namespace}] ArcGIS CSS loaded successfully`);
+        cssLoaded.value = true;
+        loadingMessage.value = 'ArcGIS CSS 样式加载完成...';
+        resolve();
+      };
+      
+      link.onerror = () => {
+        console.error(`[${namespace}] Failed to load ArcGIS CSS`);
+        reject(new Error(`[${namespace}] Failed to load ArcGIS CSS`));
+      };
+      
+      document.head.appendChild(link);
+    } else {
+      console.log(`[${namespace}] ArcGIS CSS already loaded`);
+      cssLoaded.value = true;
+      resolve();
+    }
+  });
+};
+
+// Define function to refresh map layers
+const refreshLayers = async () => {
+  try {
+    console.log(`[${namespace}] Refreshing map layers...`);
+    // Clear any existing layers if the map view exists
+    if (mapView && mapView.map) {
+      // Use existing loadLayers function to reload all layers
+      await loadLayers();
+      console.log(`[${namespace}] Map layers refreshed successfully`);
+    } else {
+      console.warn(`[${namespace}] Cannot refresh layers: Map or MapView not initialized`);
+    }
+  } catch (error) {
+    console.error(`[${namespace}] Error refreshing layers:`, error);
+    ElMessage.error(`刷新图层失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+};
+
+// Define function to refresh data sources
+const refreshDatasources = async () => {
+  try {
+    console.log(`[${namespace}] Refreshing data sources...`);
+    // Use existing loadDatasources function to reload all data sources
+    await loadDatasources();
+    console.log(`[${namespace}] Data sources refreshed successfully`);
+  } catch (error) {
+    console.error(`[${namespace}] Error refreshing data sources:`, error);
+    ElMessage.error(`刷新数据源失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+};
+
+// Define refresh function that updates both layers and datasources
+const refresh = () => {
+  try {
+    console.log('Refreshing WebGIS map components');
+    refreshLayers();
+    refreshDatasources();
+  } catch (error) {
+    console.error('Error during map refresh:', error);
+  }
+};
+
+// Load default map setting when map is ready
+const loadDefaultMapSetting = async () => {
+  if (!mapReady.value || !map || !mapView) {
+    console.log(`[${namespace}] Map not ready yet, cannot load default settings`);
+    
+    // Wait and retry when map is not ready yet
+    setTimeout(() => {
+      if (mapReady.value && map && mapView) {
+        console.log(`[${namespace}] Map ready after delay, trying to load default settings again`);
+        loadDefaultMapSetting();
+      }
+    }, 1000);
+    return;
+  }
+  
+  try {
+    // Support multi-tenancy by getting the current tenant ID
+    const tenantId = localStorage.getItem('tenantId') || '1';
+    console.log(`[${namespace}] Loading default map setting for tenant ${tenantId}...`);
+    
+    const response = await MapApi.getDefaultMapSetting();
+    console.log(`[${namespace}] Default map setting API response:`, response);
+    
+    // Handle different response formats - some APIs return the data directly, others wrap it in a data property
+    const mapSetting = response?.data || response;
+    
+    if (mapSetting && (mapSetting.name || mapSetting.centerLongitude)) {
+      console.log(`[${namespace}] Default map setting found:`, mapSetting);
+      // Ensure we have a short delay to let the map finish rendering
+      setTimeout(() => {
+        handleApplyMapConfig(mapSetting);
+        console.log(`[${namespace}] Default map setting applied successfully`);
+        ElMessage.success('已应用默认地图配置');
+      }, 500);
+    } else {
+      console.log(`[${namespace}] No default map setting found for tenant ${tenantId}`);
+    }
+  } catch (error) {
+    console.error(`[${namespace}] Error loading default map setting:`, error);
+  }
+};
+
+// Expose methods for external use - consolidated to avoid duplicates
+defineExpose({
+  refresh,
+  refreshLayers,
+  refreshDatasources,
+  getMap: () => map,
+  getMapView: () => mapView,
+  zoomTo,
+  zoomIn,
+  zoomOut,
+  toggleLayerVisibility,
+  showLayerSettings,
+  applyLayerSettings,
+  switchBasemap,
+  homeExtent,
+  startMeasureDistance,
+  startMeasureArea,
+  printMap,
+  mapView,
+  map,
+  loading,
+  cssLoaded,
+  apiLoaded
+});
+</script>
+
+<style scoped lang="scss">
+.app-container {
+  height: 100vh;
+  position: relative;
+}
+
+.map-view {
+  width: 100%;
+  height: 600px;
+  min-height: 400px;
+  background: #f5f5f5;
+}
+
+.map-loading-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: calc(100vh - 84px);
+  background-color: #f5f5f5;
+  
+  .map-loading-card {
+    width: 400px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    
+    .loading-content {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      
+      .loading-text {
+        text-align: center;
+        color: #606266;
+        font-size: 14px;
+        margin-top: 10px;
+      }
+    }
+  }
+}
+
+.webgis-container {
+  width: 100%;
+  height: calc(100vh - 84px); /* Account for header and footer */
+  position: relative;
+  display: flex;
+}
+
+.map-container {
+  flex: 1;
+  position: relative;
+  display: flex;
+  min-height: 600px; /* Ensure minimum height */
+}
+
+.map-view {
+  flex: 1;
+  height: 100%;
+  background-color: #eee;
+  position: relative;
+  overflow: hidden; /* Prevent content overflow */
+  width: 100%;
+}
+
+#mapViewDiv {
+  width: 100%;
+  height: 100%;
+  min-height: 600px;
+  position: relative;
+  background-color: #f2f2f2; /* Pre-set background color for faster perceived loading */
+  transform: translateZ(0); /* Force hardware acceleration */
+  backface-visibility: hidden; /* Optimize rendering */
+  -webkit-font-smoothing: subpixel-antialiased; /* Better text rendering */
+}
+
+/* Map loading indicator */
+.map-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: #409EFF;
+  font-weight: bold;
+  z-index: 100;
+  padding: 10px 20px;
+  background-color: rgba(255, 255, 255, 0.8);
+  border-radius: 4px;
+  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
+}
+
+.map-controls.top-left-controls {
+  position: absolute;
+  left: 20px;
+  top: 20px;
+  z-index: 10;
+  display: flex;
+  flex-direction: row;
+  gap: 16px;
+  align-items: center;
+}
+
+.map-controls.bottom-left-controls {
+  position: absolute;
+  left: 20px;
+  top: 120px;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+  /* Remove background, border, shadow, padding for native look */
+}
+
+.map-toolbar {
+  position: absolute;
+  top: 10px;
+  left: 15px;
+  display: flex;
+  flex-direction: column;
+  background-color: white;
+  border-radius: 4px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  z-index: 20;
+  padding: 10px;
+}
+
+.map-toolbar-vertical .el-button-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.map-toolbar-vertical .el-button-group .el-button {
+  margin-bottom: 5px;
+  margin-left: 0 !important;
+}
+
+.divider-small {
+  margin: 5px 0;
+}
+
+/* Layer control positioned on left */
+.layer-control-vertical {
+  position: absolute;
+  top: 15px;
+  left: 90px; /* Positioned to the right of the vertical toolbar */
+  width: 300px;
+  background: white;
+  border-radius: 4px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  z-index: 20;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.ml-10 {
+  margin-left: 10px;
+}
+
+.basemap-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px;
+}
+
+.basemap-item {
+  width: 120px;
+  height: 100px;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  overflow: hidden;
+  position: relative;
+}
+
+.basemap-item.active {
+  border-color: #409eff;
+}
+
+.basemap-item img {
+  width: 100%;
+  height: 80%;
+  object-fit: cover;
+}
+
+.basemap-label {
+  height: 20%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(0, 0, 0, 0.7);
+  color: white;
+  font-size: 12px;
+}
+
+.print-container {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9999;
+  background: white;
+  padding: 20px;
+  border-radius: 4px;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
+}
+
+.print-close-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: #f56c6c;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+.map-controls.top-right {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 30;
+}
+
+.map-controls.mid-right {
+  position: absolute;
+  top: 80px; /* Position further down from the top */
+  right: 10px;
+  z-index: 30;
+}
+
+.map-controls.top-right {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 30;
+}
+.custom-search-widget {
+  margin-top: 10px !important;
+  margin-left: 10px !important;
+  z-index: 10 !important;
+  border: none !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+
+/* Control group for vertical alignment of map tools */
+.control-group.measure-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.button-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 2px 0;
+}
+
+.custom-search-absolute {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 999;
+  background-color: white;
+  border-radius: 2px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  width: 240px;
+  max-width: 100%;
+  
+  // Make the search widget inside this container look good
+  .esri-search {
+    width: 100%;
+    height: auto;
+    box-shadow: none;
+  }
+  
+  // Hide the 'no items to display' message
+  .esri-menu__list {
+    // Target the message container directly
+    .esri-menu__list-item {
+      &:only-child {
+        display: none !important;
+      }
+    }
+  }
+  
+  // Also directly target the message elements using ArcGIS-specific classes
+  .esri-search__no-results,
+  .esri-menu__list-item--disabled {
+    display: none !important;
+  }
+  
+  // Hide the message by overriding the content
+  .esri-menu__list-item:only-child .esri-menu__list-item-text {
+    font-size: 0;
+    &:after {
+      content: '';
+      font-size: 0;
+    }
+  }
+}
+
+/* Global style to aggressively hide the message anywhere in the app */
+.esri-menu__list-item:only-child,
+.esri-search__no-results,
+.esri-menu__list-item--disabled,
+.esri-search__suggestions-menu {
+  display: none !important;
+  visibility: hidden !important;
+  max-height: 0 !important;
+  overflow: hidden !important;
+  opacity: 0 !important;
+}
+
+/* Hide empty results container */
+.esri-menu__list > .esri-menu__list-item:only-child {
+  display: none !important;
+}
+
+/* Hide parent containers */
+.esri-menu__list:empty,
+.esri-menu:empty,
+.esri-search__suggestions-menu:empty {
+  display: none !important;
+}
+
+/* Hide the no-results container */
+.esri-menu__list-item--disabled,
+.esri-search__warning-menu,
+.esri-search__warning-body {
+  display: none !important;
+}
+</style>

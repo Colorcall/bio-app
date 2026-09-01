@@ -1,0 +1,77 @@
+package cn.iocoder.yudao.module.meteorology.controller.admin.vo;
+
+import com.alibaba.excel.annotation.ExcelIgnore;
+import com.alibaba.excel.annotation.ExcelProperty;
+import com.alibaba.excel.annotation.format.DateTimeFormat;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import io.swagger.v3.oas.annotations.media.Schema;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+@Schema(description = "管理后台 - 气象监测记录导入 Excel VO")
+public class MeteorologyRecordImportExcelVO {
+
+    @Schema(description = "站点标识（设备ID）")
+    @ExcelIgnore
+    private String stationId;
+
+    @Schema(description = "站点名称（抓吉/四合）")
+    @ExcelProperty("站点名称")
+    private String stationName;
+
+    @Schema(description = "日期")
+    @ExcelProperty("日期")
+    @DateTimeFormat("yyyy-MM-dd HH:mm:ss")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    private LocalDateTime recordDate;
+
+    @Schema(description = "电池电压（V）")
+    @ExcelProperty("电池电压(V)")
+    private BigDecimal batteryVoltageV;
+
+    @Schema(description = "风向（°）")
+    @ExcelProperty("风向(°)")
+    private BigDecimal windDirectionDeg;
+
+    @Schema(description = "大气压力（hpa）")
+    @ExcelProperty("大气压力(hpa)")
+    private BigDecimal atmosphericPressureHpa;
+
+    @Schema(description = "空气温度（℃）")
+    @ExcelProperty("空气温度(℃)")
+    private BigDecimal airTemperatureC;
+
+    @Schema(description = "空气湿度（%）")
+    @ExcelProperty("空气湿度(%)")
+    private BigDecimal airHumidityPct;
+
+    @Schema(description = "风速（m/s）")
+    @ExcelProperty("风速(m/s)")
+    private BigDecimal windSpeedMs;
+
+    @Schema(description = "雨量（mm）")
+    @ExcelProperty("雨量(mm)")
+    private BigDecimal rainfallMm;
+
+    public String getStationId() { return stationId; }
+    public void setStationId(String stationId) { this.stationId = stationId; }
+    public String getStationName() { return stationName; }
+    public void setStationName(String stationName) { this.stationName = stationName; }
+    public LocalDateTime getRecordDate() { return recordDate; }
+    public void setRecordDate(LocalDateTime recordDate) { this.recordDate = recordDate; }
+    public BigDecimal getBatteryVoltageV() { return batteryVoltageV; }
+    public void setBatteryVoltageV(BigDecimal batteryVoltageV) { this.batteryVoltageV = batteryVoltageV; }
+    public BigDecimal getWindDirectionDeg() { return windDirectionDeg; }
+    public void setWindDirectionDeg(BigDecimal windDirectionDeg) { this.windDirectionDeg = windDirectionDeg; }
+    public BigDecimal getAtmosphericPressureHpa() { return atmosphericPressureHpa; }
+    public void setAtmosphericPressureHpa(BigDecimal atmosphericPressureHpa) { this.atmosphericPressureHpa = atmosphericPressureHpa; }
+    public BigDecimal getAirTemperatureC() { return airTemperatureC; }
+    public void setAirTemperatureC(BigDecimal airTemperatureC) { this.airTemperatureC = airTemperatureC; }
+    public BigDecimal getAirHumidityPct() { return airHumidityPct; }
+    public void setAirHumidityPct(BigDecimal airHumidityPct) { this.airHumidityPct = airHumidityPct; }
+    public BigDecimal getWindSpeedMs() { return windSpeedMs; }
+    public void setWindSpeedMs(BigDecimal windSpeedMs) { this.windSpeedMs = windSpeedMs; }
+    public BigDecimal getRainfallMm() { return rainfallMm; }
+    public void setRainfallMm(BigDecimal rainfallMm) { this.rainfallMm = rainfallMm; }
+}

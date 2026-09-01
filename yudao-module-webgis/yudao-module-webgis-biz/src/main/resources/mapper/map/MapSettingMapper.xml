@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.iocoder.yudao.module.webgis.biz.dal.mysql.map.MapSettingMapper">
+
+    <!--
+        一般情况下，尽可能使用 Mybatis Plus 自带的 SQL
+        写自定义 SQL 应该考虑仅在 Mybatis Plus 无法满足的情况下
+    -->
+
+</mapper>

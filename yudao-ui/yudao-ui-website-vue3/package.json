@@ -1,0 +1,33 @@
+{
+  "name": "yudao-ui-website-vue3",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "i": "pnpm install",
+    "dev": "vite --mode env.local",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "engines": {
+    "node": ">= 16.0.0",
+    "pnpm": ">=8.6.0"
+  },
+  "dependencies": {
+    "axios": "^1.6.8",
+    "bootstrap": "^5.3.8",
+    "element-plus": "^2.9.1",
+    "lucide-vue-next": "^0.546.0",
+    "pinia": "^2.1.7",
+    "pinia-plugin-persistedstate": "^3.2.1",
+    "vue": "^3.5.12",
+    "vue-router": "^4.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.21",
+    "@vitejs/plugin-vue": "^5.0.4",
+    "sass": "^1.69.5",
+    "typescript": "^5.3.3",
+    "vite": "^5.1.4"
+  }
+}

@@ -1,0 +1,92 @@
+# 生物多样性趋势分析报告模板
+# 用于分析物种数量、多样性指数的时间序列变化
+
+name: biodiversity_trend_report
+version: "1.0"
+description: 生物多样性趋势分析报告：分析物种数量、多样性指数的时间序列变化趋势
+
+# 使用虚拟智能体生成
+agent: trend_analyzer
+
+# 传递给虚拟智能体的配置
+agent_config:
+  skill: trend_analysis
+  options:
+    include_growth_rate: true
+    include_seasonal_analysis: true
+    highlight_extremes: true
+    include_predictions: true
+
+# 报告元数据
+metadata:
+  default_title: "生物多样性趋势分析报告"
+  default_format: "markdown"
+  include_charts: true
+  chart_types: [line, area, bar]
+  export_formats: [markdown, html, pdf]
+
+# 报告章节结构
+sections:
+  - id: trend_summary
+    title: "总体趋势"
+    order: 1
+    required: true
+    content_template: |
+      ## 总体趋势
+
+      {trend_summary}
+
+      ### 关键数据
+      - 起始值：{start_value}
+      - 结束值：{end_value}
+      - 变化幅度：{change_rate}%
+      - 趋势方向：{trend_direction}
+
+  - id: seasonal_analysis
+    title: "季节性分析"
+    order: 2
+    required: false
+    content_template: |
+      ## 季节性模式
+
+      {seasonal_pattern}
+
+      ### 季节性特征
+      {seasonal_features}
+
+  - id: anomaly_detection
+    title: "异常检测"
+    order: 3
+    required: false
+    content_template: |
+      ## 异常点检测
+
+      {anomalies}
+
+      ### 异常说明
+      {anomaly_explanations}
+
+  - id: predictions
+    title: "预测与建议"
+    order: 4
+    required: true
+    content_template: |
+      ## 趋势预测
+
+      {predictions}
+
+      ### 保护建议
+      {recommendations}
+
+# 质量检查规则
+quality_checks:
+  - check: min_data_points
+    min: 3
+    description: 至少需要 3 个数据点进行趋势分析
+
+  - check: trend_confidence
+    threshold: 0.5
+    description: 趋势置信度不低于 0.5
+
+  - check: prediction_reasonable
+    description: 预测结果合理（无极端值）

@@ -1,0 +1,1956 @@
+/* WebGIS Map View Styles */
+
+.app-container {
+  height: calc(100vh - 84px);
+  min-height: 500px;
+  position: relative;
+  overflow: hidden;
+}
+
+.map-view {
+  width: 100%;
+  height: 100%;
+  min-height: 200px;
+  background: #f5f5f5;
+  position: relative;
+  z-index: 1; /* Ensure map stays below UI widgets */
+}
+
+/* Ensure all UI panels stay above map when basemap changes */
+.el-collapse,
+.el-drawer,
+.el-dialog,
+.el-card,
+.side-panel,
+.map-settings-panel {
+  z-index: 600 !important;
+}
+
+.map-loading-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: calc(100vh - 84px);
+  background-color: #f5f5f5;
+  
+  .map-loading-card {
+    width: 400px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    
+    .loading-content {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      
+      .loading-text {
+        text-align: center;
+        color: #606266;
+        font-size: 14px;
+        margin-top: 10px;
+      }
+    }
+  }
+}
+
+.webgis-container {
+  width: 100%;
+  height: calc(100vh - 84px); /* Account for header and footer */
+  position: relative;
+  display: flex;
+}
+
+.map-container {
+  flex: 1;
+  position: relative;
+  display: flex;
+  min-height: 600px; /* Ensure minimum height */
+}
+
+.map-view {
+  flex: 1;
+  height: 100%;
+  background-color: #eee;
+  position: relative;
+  overflow: hidden; /* Prevent content overflow */
+  width: 100%;
+}
+
+#mapViewDiv {
+  width: 100%;
+  height: 100%;
+  min-height: 600px;
+  position: relative;
+  background-color: #f2f2f2; /* Pre-set background color for faster perceived loading */
+  transform: translateZ(0); /* Force hardware acceleration */
+  backface-visibility: hidden; /* Optimize rendering */
+  -webkit-font-smoothing: subpixel-antialiased; /* Better text rendering */
+}
+
+/* Map loading indicator */
+.map-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: #409EFF;
+  font-weight: bold;
+  z-index: 100;
+  padding: 10px 20px;
+  background-color: rgba(255, 255, 255, 0.8);
+  border-radius: 4px;
+  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
+}
+
+.map-controls.top-left-controls {
+  position: absolute;
+  left: 20px;
+  top: 20px;
+  z-index: 500;
+  display: flex;
+  flex-direction: row;
+  gap: 16px;
+  align-items: center;
+}
+
+.map-controls.bottom-left-controls {
+  position: absolute;
+  left: 20px;
+  bottom: 50px;
+  z-index: 500;
+  display: flex;
+  flex-direction: column;
+  gap: 4px; /* Reduced gap for tighter spacing */
+  align-items: center; /* Center all child elements */
+  justify-content: flex-start;
+  width: 48px; /* Fixed container width for consistent alignment */
+  /* Remove background, border, shadow, padding for native look */
+}
+
+.map-toolbar {
+  position: absolute;
+  top: 10px;
+  left: 15px;
+  display: flex;
+  flex-direction: column;
+  background-color: white;
+  border-radius: 4px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  z-index: 500;
+  padding: 10px;
+}
+
+.map-toolbar-vertical .el-button-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.map-toolbar-vertical .el-button-group .el-button {
+  margin-bottom: 5px;
+  margin-left: 0 !important;
+}
+
+.divider-small {
+  margin: 5px 0;
+}
+
+/* Layer control positioned on left */
+.layer-control-vertical {
+  position: absolute;
+  top: 15px;
+  left: 90px; /* Positioned to the right of the vertical toolbar */
+  width: 300px;
+  background: white;
+  border-radius: 4px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  z-index: 500;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.vector-filter-results {
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.identify-settings {
+  padding: 8px;
+}
+
+.identify-settings p {
+  margin: 8px 0;
+  line-height: 1.5;
+  color: #606266;
+}
+
+.ml-10 {
+  margin-left: 10px;
+}
+
+/* Close button for sketch widget */
+.sketch-close-button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 24px;
+  height: 24px;
+  background-color: #f56c6c;
+  color: white;
+  border: none;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 1001;
+  transition: all 0.2s ease-in-out;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.sketch-close-button-container {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  z-index: 1001;
+  pointer-events: auto;
+}
+
+.sketch-close-button:hover {
+  background-color: #FF0000;
+  transform: scale(1.1);
+}
+
+/* Active tool state styling */
+.tool-active {
+  background-color: #67c23a !important;
+  border-color: #67c23a !important;
+  color: white !important;
+  position: relative;
+}
+
+.tool-active::after {
+  content: '';
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 8px;
+  height: 8px;
+  background-color: #67c23a;
+  border-radius: 50%;
+}
+
+.basemap-list {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  padding: 10px;
+}
+
+.basemap-item {
+  width: 100%;
+  height: 90px;
+  border: 2px solid #e4e7ed;
+  border-radius: 6px;
+  cursor: pointer;
+  overflow: hidden;
+  position: relative;
+  background: #f5f5f5;
+  transition: all 0.2s;
+}
+
+.basemap-item:hover {
+  border-color: #66b1ff;
+  transform: translateY(-2px);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.basemap-item.active {
+  border-color: #409eff;
+  box-shadow: 0 0 0 2px rgba(64, 158, 255, 0.2);
+}
+
+.basemap-item img {
+  width: 100%;
+  height: 65px;
+  object-fit: cover;
+  background: #ddd;
+}
+
+.basemap-label {
+  height: 25px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(0, 0, 0, 0.75);
+  color: white;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.print-container {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9999;
+  background: white;
+  padding: 20px;
+  border-radius: 4px;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
+}
+
+.print-close-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: #f56c6c;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+.map-controls.top-right {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 500;
+}
+
+.map-controls.mid-right {
+  position: absolute;
+  top: 80px; /* Position further down from the top */
+  right: 10px;
+  z-index: 500;
+}
+
+.custom-search-widget {
+  margin-top: 10px !important;
+  margin-left: 10px !important;
+  z-index: 500 !important;
+  border: none !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+
+/* Control group for vertical alignment of map tools */
+.control-group.measure-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+/* Global button container styles - highest specificity */
+.map-controls .button-container,
+.bottom-left-controls .button-container,
+.legend-widget .button-container,
+.drawing-widget .button-container,
+.vector-filter-widget .button-container,
+.measurement-widget .button-container,
+.basemap-widget .button-container,
+.layer-control-widget .button-container,
+.button-container {
+  display: flex !important;
+  justify-content: center !important;
+  align-items: center !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  max-width: 40px !important;
+  max-height: 40px !important;
+  flex-shrink: 0 !important;
+  box-sizing: border-box !important;
+}
+
+/* Global button styles - override all Element Plus defaults */
+.map-controls .el-button,
+.bottom-left-controls .el-button,
+.legend-widget .el-button,
+.drawing-widget .el-button,
+.vector-filter-widget .el-button,
+.measurement-widget .el-button,
+.basemap-widget .el-button,
+.layer-control-widget .el-button,
+.button-container .el-button,
+.control-button {
+  margin: 0 !important;
+  padding: 0 !important;
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  max-width: 40px !important;
+  max-height: 40px !important;
+  border-radius: 50% !important;
+  display: flex !important;
+  justify-content: center !important;
+  align-items: center !important;
+  flex-shrink: 0 !important;
+  box-sizing: border-box !important;
+  font-size: 16px !important;
+  line-height: 1 !important;
+  
+  /* Override Element Plus default styles */
+  border-width: 1px !important;
+  
+  /* Ensure icon size consistency */
+  .el-icon {
+    font-size: 16px !important;
+    line-height: 1 !important;
+    width: 16px !important;
+    height: 16px !important;
+    margin: 0 !important;
+  }
+  
+  /* Handle SVG icons */
+  svg {
+    width: 16px !important;
+    height: 16px !important;
+    margin: 0 !important;
+  }
+  
+  /* Handle different button states */
+  &:hover, &:focus, &:active, &.is-active, &.tool-active {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+    max-width: 40px !important;
+    max-height: 40px !important;
+    border-radius: 50% !important;
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    flex-shrink: 0 !important;
+    transform: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}
+
+/* Ensure all widget components align with button containers */
+.control-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 48px;
+  
+  /* Allow natural height for widgets with multiple buttons */
+  .button-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    
+    .el-button {
+      margin: 0 !important;
+      padding: 0 !important;
+      width: 40px !important;
+      height: 40px !important;
+      border-radius: 50% !important;
+      display: flex !important;
+      justify-content: center !important;
+      align-items: center !important;
+      flex-shrink: 0 !important;
+    }
+  }
+}
+
+/* Specific styles for individual widget components */
+.legend-widget,
+.drawing-widget,
+.vector-filter-widget,
+.measurement-widget,
+.basemap-widget,
+.layer-control-widget {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 48px !important;
+  
+  .button-container {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+    max-width: 40px !important;
+    max-height: 40px !important;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    
+    .el-button {
+      margin: 0 !important;
+      padding: 0 !important;
+      width: 40px !important;
+      height: 40px !important;
+      min-width: 40px !important;
+      min-height: 40px !important;
+      max-width: 40px !important;
+      max-height: 40px !important;
+      border-radius: 50% !important;
+      display: flex !important;
+      justify-content: center !important;
+      align-items: center !important;
+      flex-shrink: 0 !important;
+      box-sizing: border-box !important;
+      
+      .el-icon {
+        font-size: 16px !important;
+        line-height: 1 !important;
+        width: 16px !important;
+        height: 16px !important;
+      }
+      
+      svg {
+        width: 16px !important;
+        height: 16px !important;
+      }
+    }
+  }
+}
+
+/* Additional override for Element Plus button defaults */
+.webgis-container .el-button--primary.is-circle,
+.webgis-container .el-button.is-circle,
+.map-view .el-button--primary.is-circle,
+.map-view .el-button.is-circle {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  max-width: 40px !important;
+  max-height: 40px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 50% !important;
+  display: flex !important;
+  justify-content: center !important;
+  align-items: center !important;
+  flex-shrink: 0 !important;
+  box-sizing: border-box !important;
+}
+
+/* Force override for all circle buttons in map area */
+#mapViewDiv ~ * .el-button.is-circle,
+.map-controls .el-button.is-circle,
+.bottom-left-controls .el-button.is-circle {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  max-width: 40px !important;
+  max-height: 40px !important;
+  line-height: 40px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+/* Ultra-specific fixes for measure and draw widgets - override scoped styles */
+.control-group .button-container .el-button,
+.control-group .el-button,
+.measure-widget .el-button,
+.drawing-widget .el-button,
+.el-button.control-button {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  max-width: 40px !important;
+  max-height: 40px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 50% !important;
+  display: flex !important;
+  justify-content: center !important;
+  align-items: center !important;
+  box-sizing: border-box !important;
+  font-size: 16px !important; /* Override scoped .control-button font-size */
+  
+  /* Force icon sizes for specific icons - override scoped styles */
+  .el-icon {
+    font-size: 16px !important;
+    line-height: 1 !important;
+    width: 16px !important;
+    height: 16px !important;
+    margin: 0 !important;
+    
+    /* Target specific icon components */
+    svg {
+      width: 16px !important;
+      height: 16px !important;
+      margin: 0 !important;
+    }
+  }
+  
+  /* Handle all button states */
+  &:hover, &:focus, &:active, &.is-active, &.tool-active {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+    max-width: 40px !important;
+    max-height: 40px !important;
+    transform: none !important;
+    font-size: 16px !important;
+    
+    .el-icon {
+      font-size: 16px !important;
+      width: 16px !important;
+      height: 16px !important;
+      
+      svg {
+        width: 16px !important;
+        height: 16px !important;
+      }
+    }
+  }
+}
+
+/* Comprehensive icon size fix for all widget types */
+.control-group .button-container .el-button.control-button,
+.button-container .el-button.control-button,
+.el-button.control-button.is-circle,
+.control-group .el-button.is-circle,
+.el-button.control-button {
+  width: 40px !important;
+  height: 40px !important;
+  font-size: 16px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  max-width: 40px !important;
+  max-height: 40px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 50% !important;
+  display: flex !important;
+  justify-content: center !important;
+  align-items: center !important;
+  box-sizing: border-box !important;
+  
+  /* Handle el-icon wrapper (MeasureWidget, DrawingWidget) */
+  .el-icon {
+    font-size: 16px !important;
+    width: 16px !important;
+    height: 16px !important;
+    line-height: 1 !important;
+    margin: 0 !important;
+    
+    svg {
+      width: 16px !important;
+      height: 16px !important;
+      margin: 0 !important;
+    }
+  }
+  
+  /* Handle direct icon attribute (QuickSaveButton) */
+  &::before {
+    font-size: 16px !important;
+    width: 16px !important;
+    height: 16px !important;
+  }
+  
+  /* Handle Element Plus internal icon structure */
+  .el-button__icon {
+    font-size: 16px !important;
+    width: 16px !important;
+    height: 16px !important;
+    margin: 0 !important;
+    
+    svg {
+      width: 16px !important;
+      height: 16px !important;
+    }
+  }
+  
+  /* Handle all button states */
+  &:hover, &:focus, &:active, &.is-active, &.tool-active {
+    width: 40px !important;
+    height: 40px !important;
+    font-size: 16px !important;
+    
+    .el-icon {
+      font-size: 16px !important;
+      width: 16px !important;
+      height: 16px !important;
+      
+      svg {
+        width: 16px !important;
+        height: 16px !important;
+      }
+    }
+    
+    .el-button__icon {
+      font-size: 16px !important;
+      width: 16px !important;
+      height: 16px !important;
+      
+      svg {
+        width: 16px !important;
+        height: 16px !important;
+      }
+    }
+  }
+}
+
+/* Specific override for QuickSaveButton with icon attribute */
+.el-button[icon="Plus"].control-button,
+.el-button.control-button[icon] {
+  width: 40px !important;
+  height: 40px !important;
+  font-size: 16px !important;
+  
+  /* Target Element Plus generated icon classes */
+  i {
+    font-size: 16px !important;
+  }
+  
+  .el-icon {
+    font-size: 16px !important;
+    width: 16px !important;
+    height: 16px !important;
+  }
+}
+
+.custom-search-absolute {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 999;
+  background-color: white;
+  border-radius: 2px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  width: 240px;
+  max-width: 100%;
+  
+  // Make the search widget inside this container look good
+  .esri-search {
+    width: 100%;
+    height: auto;
+    box-shadow: none;
+  }
+  
+  // Hide the 'no items to display' message
+  .esri-menu__list {
+    // Target the message container directly
+    .esri-menu__list-item {
+      &:only-child {
+        display: none !important;
+      }
+    }
+  }
+  
+  // Also directly target the message elements using ArcGIS-specific classes
+  .esri-search__no-results,
+  .esri-menu__list-item--disabled {
+    display: none !important;
+  }
+  
+  // Hide the message by overriding the content
+  .esri-menu__list-item:only-child .esri-menu__list-item-text {
+    font-size: 0;
+    &:after {
+      content: '';
+      font-size: 0;
+    }
+  }
+}
+
+/* Global style to aggressively hide the message anywhere in the app */
+.esri-menu__list-item:only-child,
+.esri-search__no-results,
+.esri-menu__list-item--disabled,
+.esri-search__suggestions-menu {
+  display: none !important;
+  visibility: hidden !important;
+  max-height: 0 !important;
+  overflow: hidden !important;
+  opacity: 0 !important;
+}
+
+/* Hide empty results container */
+.esri-menu__list > .esri-menu__list-item:only-child {
+  display: none !important;
+}
+
+/* Hide parent containers */
+.esri-menu__list:empty,
+.esri-menu:empty,
+.esri-search__suggestions-menu:empty {
+  display: none !important;
+}
+
+/* Position the bottom-left control buttons at the bottom to avoid overlap with top-positioned toolbars */
+.map-controls.bottom-left-controls {
+  position: absolute;
+  bottom: 60px;
+  left: 20px;
+  z-index: 500;
+}
+
+/* Keep GeoServer (Leaflet) engine tool stack position unchanged */
+.map-controls.bottom-left-controls.leaflet-mode {
+  bottom: 25px;
+}
+
+/* Close button for sketch widget */
+.sketch-close-button {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  background-color: #f56c6c;
+  color: white;
+  border: 2px solid white;
+  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
+  line-height: 18px;
+  text-align: center;
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+  z-index: 2000 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: bold;
+  pointer-events: auto !important;
+  transform: scale(1.2);
+  transition: transform 0.2s, background-color 0.2s;
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+
+/* Container for close button to ensure proper positioning */
+.sketch-close-button-container {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2001 !important;
+  width: 32px;
+  height: 32px;
+  pointer-events: auto !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+
+.sketch-close-button:hover {
+  background-color: #FF0000;
+  transform: scale(1.4);
+}
+
+/* Hide the no-results container */
+.esri-menu__list-item--disabled,
+.esri-search__warning-menu,
+.esri-search__warning-body {
+  display: none !important;
+}
+
+/* Enhanced Layer Control Styles */
+.layer-item-enhanced {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: all 0.2s ease;
+}
+
+.layer-item-enhanced:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(64, 158, 255, 0.3);
+}
+
+.layer-item-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.layer-item-header .el-checkbox {
+  flex: 1;
+  min-width: 0;
+}
+
+.layer-tag {
+  flex-shrink: 0;
+}
+
+.layer-settings-btn {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.layer-legend {
+  margin-top: 8px;
+  padding: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.legend-image {
+  max-width: 100%;
+  height: auto;
+  max-height: 60px;
+  border-radius: 2px;
+}
+
+.layer-opacity-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 0;
+}
+
+.opacity-label {
+  font-size: 12px;
+  color: #909399;
+  white-space: nowrap;
+  min-width: 50px;
+}
+
+.opacity-slider {
+  flex: 1;
+  min-width: 80px;
+}
+
+.opacity-value {
+  font-size: 12px;
+  color: #409EFF;
+  min-width: 40px;
+  text-align: right;
+}
+
+/* ------------------------------
+ * Phase 4: WebGIS UI upgrade overrides
+ * Keep overrides at end for safe, predictable precedence
+ * ------------------------------ */
+
+/* Map tools: unify active/hover state and ensure dark-mode contrast */
+.tool-active {
+  background-color: var(--el-color-primary) !important;
+  border-color: var(--el-color-primary) !important;
+  color: var(--el-color-white) !important;
+}
+
+.tool-active::after {
+  background-color: var(--el-color-primary) !important;
+}
+
+.control-button:not(.is-disabled):hover {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+}
+
+:global(.dark) .control-button:not(.is-disabled):hover {
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+/* ==============================================
+ * Enhanced Map Settings Panel - Glassmorphism UI
+ * ============================================== */
+
+/* Right-side drawer (Map Settings) */
+.webgis-side-drawer {
+  :deep(.el-drawer) {
+    background: rgba(22, 27, 34, 0.95) !important;
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  :deep(.el-drawer__header) {
+    margin-bottom: 0;
+    padding: 20px 20px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, transparent 100%);
+    
+    .el-drawer__title {
+      font-size: 18px;
+      font-weight: 600;
+      color: #fff;
+      letter-spacing: 0.5px;
+    }
+    
+    .el-drawer__close-btn {
+      color: rgba(255, 255, 255, 0.6);
+      transition: all 0.2s ease;
+      
+      &:hover {
+        color: #fff;
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 6px;
+      }
+    }
+  }
+
+  :deep(.el-drawer__body) {
+    padding: 16px;
+    background: transparent;
+  }
+
+  :deep(.el-collapse) {
+    border: none;
+    background: transparent;
+  }
+
+  :deep(.el-collapse-item) {
+    margin-bottom: 8px;
+    border: none;
+    background: transparent;
+    
+    &.is-active {
+      .el-collapse-item__header {
+        background: rgba(64, 158, 255, 0.15);
+        border-color: rgba(64, 158, 255, 0.3);
+        
+        .el-collapse-item__arrow {
+          color: #409eff;
+        }
+      }
+    }
+  }
+
+  :deep(.el-collapse-item__header) {
+    height: 48px;
+    padding: 0 16px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.9);
+    transition: all 0.25s ease;
+    
+    &:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.12);
+    }
+    
+    .el-collapse-item__arrow {
+      color: rgba(255, 255, 255, 0.5);
+      font-size: 14px;
+      transition: transform 0.3s ease, color 0.2s ease;
+    }
+  }
+
+  :deep(.el-collapse-item__wrap) {
+    background: transparent;
+    border: none;
+    overflow: visible;
+  }
+
+  :deep(.el-collapse-item__content) {
+    padding: 16px 8px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.85);
+  }
+}
+
+/* Enhanced Layer Controls Section */
+.layer-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+  align-items: flex-start;
+  
+  .el-button {
+    width: 100% !important;
+    min-width: 100% !important;
+    max-width: 100% !important;
+    height: 40px;
+    border-radius: 8px;
+    font-weight: 500;
+    font-size: 13px;
+    transition: all 0.25s ease;
+    padding: 0 16px;
+    text-align: left;
+    justify-content: flex-start;
+    
+    &.el-button--primary {
+      background: linear-gradient(135deg, rgba(64, 158, 255, 0.5) 0%, rgba(51, 126, 204, 0.5) 100%);
+      border: 1px solid rgba(64, 158, 255, 0.2);
+      box-shadow: 0 2px 6px rgba(64, 158, 255, 0.15);
+      color: rgba(255, 255, 255, 0.95);
+      
+      &:hover {
+        background: linear-gradient(135deg, rgba(64, 158, 255, 0.65) 0%, rgba(51, 126, 204, 0.65) 100%);
+        transform: translateY(-1px);
+        box-shadow: 0 3px 10px rgba(64, 158, 255, 0.2);
+      }
+      
+      &:active {
+        transform: translateY(0);
+      }
+    }
+    
+    &.el-button--success {
+      background: linear-gradient(135deg, rgba(103, 194, 58, 0.5) 0%, rgba(82, 155, 46, 0.5) 100%);
+      border: 1px solid rgba(103, 194, 58, 0.2);
+      box-shadow: 0 2px 6px rgba(103, 194, 58, 0.15);
+      color: rgba(255, 255, 255, 0.95);
+      
+      &:hover {
+        background: linear-gradient(135deg, rgba(103, 194, 58, 0.65) 0%, rgba(82, 155, 46, 0.65) 100%);
+        transform: translateY(-1px);
+        box-shadow: 0 3px 10px rgba(103, 194, 58, 0.3);
+      }
+    }
+    
+    .el-icon {
+      margin-right: 6px;
+    }
+    
+    span {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+    }
+  }
+}
+
+/* Layer control list: consistent spacing + readable in light/dark */
+.layer-list {
+  max-height: calc(100vh - 380px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  
+  /* Custom scrollbar */
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+  
+  &::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 3px;
+  }
+  
+  &::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 3px;
+    
+    &:hover {
+      background: rgba(255, 255, 255, 0.25);
+    }
+  }
+}
+
+/* Enhanced Layer Item Card */
+.layer-item-enhanced {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 10px;
+  transition: all 0.25s ease;
+  position: relative;
+  overflow: hidden;
+  
+  /* Subtle gradient overlay */
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+  
+  &:hover {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(64, 158, 255, 0.25);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+    
+    &::before {
+      opacity: 1;
+    }
+  }
+  
+  &:last-child {
+    margin-bottom: 0;
+  }
+}
+
+.layer-item-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+  
+  .el-checkbox {
+    flex: 1;
+    min-width: 0;
+    
+    .el-checkbox__label {
+      color: rgba(255, 255, 255, 0.9);
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    
+    .el-checkbox__inner {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.2);
+      border-radius: 4px;
+      transition: all 0.2s ease;
+    }
+    
+    &.is-checked {
+      .el-checkbox__inner {
+        background: #409eff;
+        border-color: #409eff;
+      }
+    }
+  }
+}
+
+.layer-tag {
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(103, 194, 58, 0.15);
+  color: #67c23a;
+  border: none;
+}
+
+.layer-settings-btn {
+  flex-shrink: 0;
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px !important;
+  min-height: 28px !important;
+  padding: 0 !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 6px !important;
+  color: rgba(255, 255, 255, 0.6) !important;
+  transition: all 0.2s ease !important;
+  
+  &:hover {
+    background: rgba(64, 158, 255, 0.15) !important;
+    border-color: rgba(64, 158, 255, 0.3) !important;
+    color: #409eff !important;
+  }
+  
+  .el-icon {
+    font-size: 14px !important;
+  }
+}
+
+/* Layer Legend */
+.layer-legend {
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.legend-image {
+  max-width: 100%;
+  height: auto;
+  max-height: 50px;
+  border-radius: 4px;
+  opacity: 0.9;
+}
+
+/* Layer Opacity Control */
+.layer-opacity-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: 8px;
+}
+
+.opacity-label {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+  min-width: 45px;
+}
+
+.opacity-slider {
+  flex: 1;
+  min-width: 80px;
+  
+  :deep(.el-slider__runway) {
+    background: rgba(255, 255, 255, 0.1);
+    height: 4px;
+    border-radius: 2px;
+  }
+  
+  :deep(.el-slider__bar) {
+    background: linear-gradient(90deg, #409eff, #67c23a);
+    height: 4px;
+    border-radius: 2px;
+  }
+  
+  :deep(.el-slider__button-wrapper) {
+    top: -14px;
+  }
+  
+  :deep(.el-slider__button) {
+    width: 14px;
+    height: 14px;
+    border: 2px solid #409eff;
+    background: #fff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  }
+}
+
+.opacity-value {
+  font-size: 12px;
+  font-weight: 600;
+  color: #409eff;
+  min-width: 38px;
+  text-align: right;
+}
+
+/* No layers message */
+.no-layers-message {
+  text-align: center;
+  padding: 24px 16px;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+}
+
+/* Basemap Selection Grid - Enhanced */
+.basemap-list {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  padding: 4px;
+}
+
+.basemap-item {
+  width: 100%;
+  height: 95px;
+  border: 2px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  cursor: pointer;
+  overflow: hidden;
+  position: relative;
+  background: rgba(0, 0, 0, 0.3);
+  transition: all 0.25s ease;
+  
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, transparent 50%, rgba(0, 0, 0, 0.7) 100%);
+    pointer-events: none;
+  }
+  
+  &:hover {
+    border-color: rgba(64, 158, 255, 0.5);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  }
+  
+  &.active {
+    border-color: #409eff;
+    box-shadow: 0 0 0 3px rgba(64, 158, 255, 0.25), 0 4px 12px rgba(0, 0, 0, 0.2);
+    
+    .basemap-label {
+      background: linear-gradient(135deg, #409eff 0%, #337ecc 100%);
+    }
+  }
+  
+  &.basemap-disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    
+    &:hover {
+      transform: none;
+      border-color: rgba(255, 255, 255, 0.08);
+      box-shadow: none;
+    }
+  }
+  
+  img {
+    width: 100%;
+    height: 70px;
+    object-fit: cover;
+    opacity: 0.85;
+    transition: opacity 0.2s ease;
+  }
+  
+  &:hover img {
+    opacity: 1;
+  }
+}
+
+.basemap-label {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  z-index: 1;
+  transition: background 0.2s ease;
+}
+
+/* Form elements in drawer - Enhanced */
+.webgis-side-drawer {
+  :deep(.el-form-item__label) {
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  
+  :deep(.el-input__wrapper) {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    box-shadow: none;
+    transition: all 0.2s ease;
+    
+    &:hover {
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+    
+    &.is-focus {
+      border-color: #409eff;
+      background: rgba(64, 158, 255, 0.08);
+    }
+  }
+  
+  :deep(.el-input__inner) {
+    color: rgba(255, 255, 255, 0.9);
+    
+    &::placeholder {
+      color: rgba(255, 255, 255, 0.3);
+    }
+  }
+  
+  :deep(.el-select__wrapper) {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    box-shadow: none;
+    
+    &:hover {
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+  }
+  
+  :deep(.el-radio-group) {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  
+  :deep(.el-radio) {
+    .el-radio__inner {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+    
+    .el-radio__label {
+      color: rgba(255, 255, 255, 0.8);
+    }
+    
+    &.is-checked {
+      .el-radio__inner {
+        background: #409eff;
+        border-color: #409eff;
+      }
+    }
+  }
+  
+  :deep(.el-switch) {
+    --el-switch-off-color: rgba(255, 255, 255, 0.15);
+  }
+  
+  :deep(.el-alert) {
+    background: rgba(64, 158, 255, 0.1);
+    border: 1px solid rgba(64, 158, 255, 0.2);
+    border-radius: 8px;
+    
+    .el-alert__content {
+      color: rgba(255, 255, 255, 0.7);
+    }
+  }
+}
+
+/* Widget Content Styling - Remove black backgrounds */
+.webgis-side-drawer {
+  :deep(.filter-container),
+  :deep(.widget-content),
+  :deep(.widget-card) {
+    background: transparent !important;
+  }
+  
+  :deep(.el-card) {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  
+  :deep(.el-card__header) {
+    background: transparent !important;
+    border: none !important;
+    padding: 0 0 12px 0 !important;
+  }
+  
+  :deep(.card-header) {
+    display: none !important;
+  }
+}
+
+/* Vector Data Filter Widget */
+.vector-data-filter {
+  .filter-container {
+    background: transparent !important;
+  }
+  
+  .filter-header {
+    display: none;
+  }
+  
+  .geoserver-mode-notice {
+    margin-bottom: 12px;
+  }
+}
+
+/* Geocode and Export Widgets */
+.geocode-widget,
+.leaflet-export-widget {
+  .widget-content {
+    background: transparent !important;
+  }
+}
+
+/* Light mode overrides */
+:global(.light) .layer-item-enhanced,
+.layer-item-enhanced:not(:global(.dark) *) {
+  background: var(--el-fill-color-light);
+  border-color: var(--el-border-color-lighter);
+}
+
+:global(.light) .layer-item-enhanced:hover {
+  background: var(--el-fill-color);
+  border-color: var(--el-color-primary-light-5);
+}
+
+:global(.light) .layer-legend {
+  background: var(--el-fill-color-light);
+  border-color: var(--el-border-color-lighter);
+}
+
+:global(.light) .opacity-label {
+  color: var(--el-text-color-secondary);
+}
+
+:global(.light) .opacity-value {
+  color: var(--el-color-primary);
+}
+
+/* ============================================
+   Phase 6: Mobile Responsive Design
+   ============================================ */
+
+/* Tablet breakpoint (768px - 1024px) */
+@media screen and (max-width: 1024px) {
+  .app-container {
+    height: calc(100vh - 60px);
+  }
+  
+  .map-toolbar {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px;
+    
+    .el-button {
+      min-width: 36px !important;
+      height: 36px !important;
+      padding: 0 8px !important;
+    }
+  }
+  
+  .webgis-side-drawer {
+    width: 320px !important;
+    
+    .el-drawer__body {
+      padding: 12px;
+    }
+  }
+  
+  .layer-item-enhanced {
+    padding: 10px;
+    
+    .layer-item-header {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  }
+  
+  .basemap-list {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+}
+
+/* Mobile breakpoint (< 768px) */
+@media screen and (max-width: 768px) {
+  .app-container {
+    height: calc(100vh - 50px);
+    min-height: 400px;
+  }
+  
+  /* Full-width drawer on mobile */
+  .webgis-side-drawer {
+    width: 100% !important;
+    max-width: 100vw !important;
+    
+    .el-drawer__header {
+      padding: 12px 16px;
+      
+      .el-drawer__title {
+        font-size: 16px;
+      }
+    }
+    
+    .el-drawer__body {
+      padding: 8px;
+    }
+  }
+  
+  /* Compact toolbar for mobile */
+  .map-toolbar {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    top: auto;
+    z-index: 1000;
+    background: rgba(30, 30, 30, 0.95);
+    backdrop-filter: blur(10px);
+    padding: 8px 12px;
+    border-radius: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    display: flex;
+    justify-content: space-around;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    
+    .el-button {
+      min-width: 44px !important;
+      height: 44px !important;
+      border-radius: 10px !important;
+      flex-shrink: 0;
+      
+      .el-icon {
+        font-size: 20px !important;
+      }
+    }
+    
+    .toolbar-separator {
+      display: none;
+    }
+  }
+  
+  /* Adjust map container for bottom toolbar */
+  .map-view {
+    height: calc(100% - 60px);
+  }
+  
+  /* Mobile-friendly layer list */
+  .layer-list {
+    .layer-item-enhanced {
+      padding: 12px;
+      margin-bottom: 8px;
+      
+      .layer-item-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        
+        .el-checkbox {
+          width: 100%;
+          
+          .el-checkbox__label {
+            font-size: 14px;
+            white-space: normal;
+            word-break: break-word;
+          }
+        }
+        
+        .layer-settings-btn {
+          position: absolute;
+          top: 12px;
+          right: 12px;
+        }
+      }
+      
+      .layer-opacity-control {
+        margin-top: 8px;
+        
+        .opacity-slider {
+          flex: 1;
+        }
+      }
+    }
+  }
+  
+  /* Mobile basemap grid */
+  .basemap-list {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    
+    .basemap-item {
+      padding: 8px;
+      
+      img {
+        height: 50px;
+      }
+      
+      .basemap-label {
+        font-size: 11px;
+        margin-top: 4px;
+      }
+    }
+  }
+  
+  /* Mobile collapse panels */
+  .el-collapse-item {
+    .el-collapse-item__header {
+      padding: 12px 16px;
+      font-size: 14px;
+    }
+    
+    .el-collapse-item__content {
+      padding: 12px;
+    }
+  }
+  
+  /* Mobile form items */
+  .el-form-item {
+    margin-bottom: 12px;
+    
+    .el-form-item__label {
+      font-size: 13px;
+      padding-bottom: 4px;
+    }
+  }
+  
+  /* Mobile layer controls */
+  .layer-controls {
+    .el-button {
+      height: 44px !important;
+      font-size: 14px !important;
+    }
+  }
+  
+  /* Touch-friendly sliders */
+  .el-slider {
+    .el-slider__runway {
+      height: 8px;
+    }
+    
+    .el-slider__button {
+      width: 20px;
+      height: 20px;
+    }
+  }
+  
+  /* Mobile dialogs */
+  .el-dialog {
+    width: 95% !important;
+    max-width: 95vw !important;
+    margin: 10px auto !important;
+    
+    .el-dialog__header {
+      padding: 12px 16px;
+    }
+    
+    .el-dialog__body {
+      padding: 12px 16px;
+    }
+    
+    .el-dialog__footer {
+      padding: 12px 16px;
+    }
+  }
+  
+  /* Mobile coordinate display */
+  .coordinate-display {
+    font-size: 11px;
+    padding: 4px 8px;
+    bottom: 70px; /* Above mobile toolbar */
+  }
+  
+  /* Hide less important elements on mobile */
+  .layer-tag {
+    display: none;
+  }
+  
+  .legend-image {
+    max-width: 100%;
+  }
+}
+
+/* Small mobile (< 480px) */
+@media screen and (max-width: 480px) {
+  .map-toolbar {
+    padding: 6px 8px;
+    
+    .el-button {
+      min-width: 40px !important;
+      height: 40px !important;
+      
+      .el-icon {
+        font-size: 18px !important;
+      }
+    }
+  }
+  
+  .basemap-list {
+    grid-template-columns: 1fr 1fr;
+  }
+  
+  .layer-item-enhanced {
+    .layer-item-header {
+      .el-checkbox .el-checkbox__label {
+        font-size: 13px;
+      }
+    }
+  }
+  
+  /* Stack playback controls vertically */
+  .playback-controls {
+    flex-direction: column;
+    gap: 8px;
+    
+    .el-button-group {
+      width: 100%;
+      display: flex;
+      
+      .el-button {
+        flex: 1;
+      }
+    }
+    
+    .speed-select {
+      width: 100% !important;
+    }
+  }
+  
+  /* Full-width color ramps */
+  .color-ramps {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Landscape mobile */
+@media screen and (max-width: 768px) and (orientation: landscape) {
+  .app-container {
+    height: calc(100vh - 40px);
+  }
+  
+  .map-toolbar {
+    position: fixed;
+    right: 0;
+    top: 50%;
+    bottom: auto;
+    left: auto;
+    transform: translateY(-50%);
+    flex-direction: column;
+    width: auto;
+    padding: 8px;
+    border-radius: 12px 0 0 12px;
+    border-top: none;
+    border-left: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  
+  .map-view {
+    height: 100%;
+  }
+  
+  .webgis-side-drawer {
+    width: 50% !important;
+    max-width: 400px !important;
+  }
+}
+
+/* Touch device optimizations */
+@media (hover: none) and (pointer: coarse) {
+  /* Larger touch targets */
+  .el-button {
+    min-height: 44px;
+  }
+  
+  .el-checkbox {
+    padding: 8px 0;
+  }
+  
+  .el-slider__button-wrapper {
+    width: 28px;
+    height: 28px;
+  }
+  
+  /* Disable hover effects on touch */
+  .layer-item-enhanced:hover {
+    transform: none;
+  }
+  
+  .basemap-item:hover {
+    transform: none;
+  }
+  
+  /* Active states for touch */
+  .el-button:active {
+    transform: scale(0.95);
+  }
+  
+  .layer-item-enhanced:active {
+    background: rgba(64, 158, 255, 0.15);
+  }
+}

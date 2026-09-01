@@ -1,0 +1,65 @@
+# 质量审核虚拟智能体
+# 检查报告质量和数据准确性
+
+name: quality_reviewer
+version: "1.0"
+description: 质量审核虚拟智能体：检查报告完整性、数据准确性和洞察质量
+type: reviewer
+orchestration_mode: sequential
+
+# 审核检查项
+quality_checks:
+  - check: data_completeness
+    threshold: 0.8
+    description: 数据完整性检查（缺失值比例）
+    action: warn
+
+  - check: insight_count
+    min: 3
+    description: 至少生成 3 条有效洞察
+    action: error
+
+  - check: confidence_threshold
+    threshold: 0.5
+    description: 置信度不低于 0.5
+    action: warn
+
+  - check: recommendation_actionable
+    min: 1
+    description: 至少包含 1 条可操作的建议
+    action: error
+
+  - check: data_consistency
+    description: 数据一致性检查（数值不矛盾）
+    action: error
+
+# 审核报告模板
+assembly_template: |
+  # 质量审核报告
+
+  ## 审核结果
+  审核状态：{review_status}
+
+  ## 通过项
+  {passed_checks}
+
+  ## 警告项
+  {warnings}
+
+  ## 错误项
+  {errors}
+
+  ## 改进建议
+  {improvement_suggestions}
+
+  ---
+  质量审核由 AI 生成 | 生物多样性监测系统
+
+# 输出配置
+output_config:
+  default_title: "质量审核报告"
+  default_format: "markdown"
+  pass_threshold: 0.8
+  export_formats:
+    - markdown
+    - json

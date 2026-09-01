@@ -1,0 +1,63 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "title": "RAG Retrieval Hit Rate",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum(rate(bio_ai_vector_queries_total{status='success'}[5m])) / sum(rate(bio_ai_vector_queries_total[5m])) * 100",
+          "legendFormat": "Hit Rate %"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent", "max": 100 } }
+    },
+    {
+      "title": "Vector Query Latency (P95)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(bio_ai_vector_query_duration_seconds_bucket[5m])) by (le, collection))",
+          "legendFormat": "{{collection}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "title": "Qdrant Fallback Rate",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum(rate(bio_ai_qdrant_fallback_total[5m])) by (reason)",
+          "legendFormat": "{{reason}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" } }
+    },
+    {
+      "title": "DB Connection Pool",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        { "expr": "bio_ai_db_pool_checked_out{pool_name='bio_ai'}", "legendFormat": "In Use" },
+        { "expr": "bio_ai_db_pool_checked_in{pool_name='bio_ai'}", "legendFormat": "Idle" },
+        { "expr": "bio_ai_db_pool_overflow{pool_name='bio_ai'}", "legendFormat": "Overflow" }
+      ]
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": ["bio-ai", "rag"],
+  "templating": { "list": [] },
+  "time": { "from": "now-1h", "to": "now" },
+  "title": "Bio AI — RAG & Infrastructure",
+  "uid": "bio-ai-rag"
+}

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>快速保存地图配置修复指南 | WebGIS Map Configuration Quick Save Fix Guide</title>
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            line-height: 1.6;
+            margin: 0;
+            padding: 20px;
+            color: #333;
+        }
+        h1, h2, h3 {
+            color: #2c3e50;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+        .step {
+            background-color: #f9f9f9;
+            border-left: 4px solid #3498db;
+            padding: 15px;
+            margin-bottom: 20px;
+        }
+        code {
+            background-color: #f5f5f5;
+            padding: 2px 5px;
+            border-radius: 3px;
+            font-family: Consolas, monospace;
+        }
+        pre {
+            background-color: #f5f5f5;
+            padding: 10px;
+            border-radius: 3px;
+            overflow-x: auto;
+        }
+        .note {
+            background-color: #e7f4ff;
+            border-left: 4px solid #3498db;
+            padding: 10px;
+            margin: 15px 0;
+        }
+        .important {
+            background-color: #ffece6;
+            border-left: 4px solid #e74c3c;
+            padding: 10px;
+            margin: 15px 0;
+        }
+        .language-selector {
+            text-align: right;
+            margin-bottom: 20px;
+        }
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="language-selector">
+            <button onclick="showLanguage('zh')">中文</button>
+            <button onclick="showLanguage('en')">English</button>
+        </div>
+
+        <!-- Chinese Version -->
+        <div id="zh-content">
+            <h1>WebGIS 地图快速保存功能修复指南</h1>
+            
+            <div class="important">
+                <h3>问题描述</h3>
+                <p>在地图视图页面中，"快速保存地图配置"按钮无法正常工作，这是由于模块导入和API调用方式不匹配导致的。</p>
+            </div>
+
+            <h2>修复方案</h2>
+            <p>我们创建了一个专用的修复工具，以确保地图配置的快速保存功能正常工作，并支持多租户特性。</p>
+
+            <div class="step">
+                <h3>步骤1: 导入修复模块</h3>
+                <p>在 <code>src/views/webgis/mapview/index.vue</code> 文件顶部的导入部分添加以下内容：</p>
+                <pre><code>import { createQuickSaveMapFunction } from './utils/quickSaveMapFix';</code></pre>
+            </div>
+
+            <div class="step">
+                <h3>步骤2: 创建修复后的函数</h3>
+                <p>在组件的 <code>setup()</code> 函数中或适当的位置添加：</p>
+                <pre><code>// 创建修复后的快速保存地图功能
+const quickSaveMapFixed = createQuickSaveMapFunction({
+  mapView, 
+  map, 
+  sidePanelOpen,
+  namespace
+});</code></pre>
+            </div>
+
+            <div class="step">
+                <h3>步骤3: 更新按钮点击处理程序</h3>
+                <p>找到快速保存地图配置按钮的定义（通常在模板部分）并更新 <code>@click</code> 处理程序：</p>
+                <pre><code>&lt;el-tooltip content="快速保存地图配置" placement="right"&gt;
+  &lt;el-button class="control-button" icon="Plus" @click="quickSaveMapFixed" type="primary" circle :disabled="!mapReady" /&gt;
+&lt;/el-tooltip&gt;</code></pre>
+            </div>
+
+            <div class="note">
+                <h3>多租户支持说明</h3>
+                <p>修复方案完全保留了系统的多租户架构，继续使用 <code>localStorage.getItem('tenantId')</code> 获取当前租户ID。</p>
+            </div>
+
+            <h2>测试步骤</h2>
+            <ol>
+                <li>打开地图视图页面</li>
+                <li>调整地图视图（如中心点、缩放级别、底图类型）</li>
+                <li>点击"快速保存地图配置"按钮</li>
+                <li>输入配置名称并保存</li>
+                <li>确认保存成功消息</li>
+                <li>打开地图设置面板检查配置是否已保存</li>
+            </ol>
+        </div>
+
+        <!-- English Version -->
+        <div id="en-content" class="hidden">
+            <h1>WebGIS Map Quick Save Functionality Fix Guide</h1>
+            
+            <div class="important">
+                <h3>Issue Description</h3>
+                <p>On the map view page, the "Quick Save Map Configuration" button is not working properly, due to a mismatch between module imports and API call methods.</p>
+            </div>
+
+            <h2>Fix Solution</h2>
+            <p>We've created a dedicated fix utility to ensure the map configuration quick save functionality works correctly and supports multi-tenancy features.</p>
+
+            <div class="step">
+                <h3>Step 1: Import the Fix Module</h3>
+                <p>Add the following to the imports section at the top of your <code>src/views/webgis/mapview/index.vue</code> file:</p>
+                <pre><code>import { createQuickSaveMapFunction } from './utils/quickSaveMapFix';</code></pre>
+            </div>
+
+            <div class="step">
+                <h3>Step 2: Create the Fixed Function</h3>
+                <p>In your component's <code>setup()</code> function or appropriate location, add:</p>
+                <pre><code>// Create fixed quick save map functionality
+const quickSaveMapFixed = createQuickSaveMapFunction({
+  mapView, 
+  map, 
+  sidePanelOpen,
+  namespace
+});</code></pre>
+            </div>
+
+            <div class="step">
+                <h3>Step 3: Update Button Click Handler</h3>
+                <p>Find the quick save map configuration button definition (typically in the template section) and update the <code>@click</code> handler:</p>
+                <pre><code>&lt;el-tooltip content="快速保存地图配置" placement="right"&gt;
+  &lt;el-button class="control-button" icon="Plus" @click="quickSaveMapFixed" type="primary" circle :disabled="!mapReady" /&gt;
+&lt;/el-tooltip&gt;</code></pre>
+            </div>
+
+            <div class="note">
+                <h3>Multi-tenancy Support Note</h3>
+                <p>The fix solution fully preserves the system's multi-tenancy architecture, continuing to use <code>localStorage.getItem('tenantId')</code> to retrieve the current tenant ID.</p>
+            </div>
+
+            <h2>Testing Steps</h2>
+            <ol>
+                <li>Open the map view page</li>
+                <li>Adjust the map view (center point, zoom level, basemap type)</li>
+                <li>Click the "Quick Save Map Configuration" button</li>
+                <li>Enter a configuration name and save</li>
+                <li>Confirm the successful save message</li>
+                <li>Open the map settings panel to check if the configuration was saved</li>
+            </ol>
+        </div>
+    </div>
+
+    <script>
+        function showLanguage(lang) {
+            if (lang === 'zh') {
+                document.getElementById('zh-content').classList.remove('hidden');
+                document.getElementById('en-content').classList.add('hidden');
+            } else {
+                document.getElementById('zh-content').classList.add('hidden');
+                document.getElementById('en-content').classList.remove('hidden');
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+/* Swiper自定义样式 */
+
+/* 覆盖Swiper默认主题色（蓝色） */
+.species-swiper {
+  --swiper-theme-color: rgba(0, 0, 0, 0.5) !important;
+  --swiper-navigation-color: rgba(0, 0, 0, 0.5) !important;
+}
+
+/* 分页器（圆点）样式 - 放在更下方避免遮挡标签 */
+.species-swiper .swiper-pagination {
+  bottom: -40px !important;
+}
+
+.species-swiper .swiper-pagination-bullet {
+  width: 10px !important;
+  height: 10px !important;
+  background: #637951 !important;
+  opacity: 0.4 !important;
+  transition: all 0.3s ease !important;
+}
+
+.species-swiper .swiper-pagination-bullet-active {
+  opacity: 1 !important;
+  background: #637951 !important;
+  width: 24px !important;
+  border-radius: 5px !important;
+}
+
+/* Swiper内置导航按钮样式 - 透明灰色 */
+.species-swiper .swiper-button-prev,
+.species-swiper .swiper-button-next {
+  width: 50px !important;
+  height: 50px !important;
+  background: rgba(0, 0, 0, 0.05) !important;
+  border-radius: 50% !important;
+  transition: all 0.3s ease !important;
+}
+
+.species-swiper .swiper-button-prev:hover,
+.species-swiper .swiper-button-next:hover {
+  background: rgba(0, 0, 0, 0.15) !important;
+  transform: scale(1.1) !important;
+}
+
+.species-swiper .swiper-button-prev::after,
+.species-swiper .swiper-button-next::after {
+  font-size: 24px !important;
+  font-weight: bold !important;
+  color: rgba(0, 0, 0, 0.5) !important;
+}
+
+.species-swiper .swiper-button-disabled {
+  opacity: 0.2 !important;
+  cursor: not-allowed !important;
+}

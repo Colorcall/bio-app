@@ -1,0 +1,317 @@
+/**
+ * 状态组件样式统一
+ * Empty / Loading / Error 组件
+ */
+
+/* ========== Empty 空状态 ========== */
+.app-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--app-space-12) var(--app-space-6);
+  color: var(--app-text-muted);
+  
+  &__icon {
+    font-size: 64px;
+    color: var(--app-text-disabled);
+    margin-bottom: var(--app-space-4);
+  }
+  
+  &__image {
+    width: 160px;
+    height: 160px;
+    margin-bottom: var(--app-space-4);
+    opacity: 0.6;
+  }
+  
+  &__title {
+    font-size: 16px;
+    font-weight: 500;
+    color: var(--app-text-secondary);
+    margin-bottom: var(--app-space-2);
+  }
+  
+  &__description {
+    font-size: 14px;
+    color: var(--app-text-muted);
+    text-align: center;
+    max-width: 400px;
+    line-height: 1.6;
+    margin-bottom: var(--app-space-4);
+  }
+  
+  &__action {
+    margin-top: var(--app-space-4);
+  }
+}
+
+/* Element Plus Empty 组件覆盖 */
+.el-empty {
+  padding: var(--app-space-12) var(--app-space-6);
+  
+  &__image {
+    width: 160px;
+    height: 160px;
+  }
+  
+  &__description {
+    color: var(--app-text-muted);
+    font-size: 14px;
+    margin-top: var(--app-space-4);
+  }
+}
+
+/* ========== Loading 加载状态 ========== */
+.app-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--app-space-12) var(--app-space-6);
+  
+  &__spinner {
+    width: 40px;
+    height: 40px;
+    border: 3px solid var(--app-border);
+    border-top-color: var(--app-primary);
+    border-radius: 50%;
+    animation: app-spin 0.8s linear infinite;
+  }
+  
+  &__text {
+    margin-top: var(--app-space-4);
+    font-size: 14px;
+    color: var(--app-text-secondary);
+  }
+}
+
+@keyframes app-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Skeleton 骨架屏 */
+.app-skeleton {
+  &__item {
+    background: linear-gradient(
+      90deg,
+      var(--app-surface-2) 25%,
+      var(--app-surface-hover) 50%,
+      var(--app-surface-2) 75%
+    );
+    background-size: 200% 100%;
+    animation: app-skeleton-loading 1.5s ease-in-out infinite;
+    border-radius: var(--app-radius-sm);
+  }
+  
+  &__title {
+    height: 20px;
+    margin-bottom: var(--app-space-3);
+  }
+  
+  &__text {
+    height: 16px;
+    margin-bottom: var(--app-space-2);
+    
+    &:last-child {
+      width: 60%;
+    }
+  }
+  
+  &__avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+  }
+  
+  &__image {
+    width: 100%;
+    height: 200px;
+  }
+}
+
+@keyframes app-skeleton-loading {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* Element Plus Skeleton 组件覆盖 */
+.el-skeleton {
+  &__item {
+    background: linear-gradient(
+      90deg,
+      var(--app-surface-2) 25%,
+      var(--app-surface-hover) 50%,
+      var(--app-surface-2) 75%
+    );
+    background-size: 200% 100%;
+    animation: app-skeleton-loading 1.5s ease-in-out infinite;
+  }
+}
+
+/* ========== Error 错误状态 ========== */
+.app-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--app-space-12) var(--app-space-6);
+  
+  &__icon {
+    font-size: 64px;
+    color: var(--app-danger);
+    margin-bottom: var(--app-space-4);
+  }
+  
+  &__title {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--app-text);
+    margin-bottom: var(--app-space-2);
+  }
+  
+  &__message {
+    font-size: 14px;
+    color: var(--app-text-secondary);
+    text-align: center;
+    max-width: 500px;
+    line-height: 1.6;
+    margin-bottom: var(--app-space-2);
+  }
+  
+  &__code {
+    font-size: 12px;
+    font-family: 'Monaco', 'Menlo', 'Consolas', monospace;
+    color: var(--app-text-muted);
+    background-color: var(--app-surface-2);
+    padding: var(--app-space-2) var(--app-space-3);
+    border-radius: var(--app-radius-sm);
+    margin-bottom: var(--app-space-4);
+    max-width: 600px;
+    overflow-x: auto;
+  }
+  
+  &__actions {
+    display: flex;
+    gap: var(--app-space-3);
+    margin-top: var(--app-space-4);
+  }
+}
+
+/* ========== 权限不足状态 ========== */
+.app-no-permission {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--app-space-12) var(--app-space-6);
+  
+  &__icon {
+    font-size: 64px;
+    color: var(--app-warning);
+    margin-bottom: var(--app-space-4);
+  }
+  
+  &__title {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--app-text);
+    margin-bottom: var(--app-space-2);
+  }
+  
+  &__message {
+    font-size: 14px;
+    color: var(--app-text-secondary);
+    text-align: center;
+    max-width: 400px;
+    line-height: 1.6;
+    margin-bottom: var(--app-space-4);
+  }
+  
+  &__action {
+    margin-top: var(--app-space-4);
+  }
+}
+
+/* ========== 网络错误状态 ========== */
+.app-network-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--app-space-12) var(--app-space-6);
+  
+  &__icon {
+    font-size: 64px;
+    color: var(--app-text-disabled);
+    margin-bottom: var(--app-space-4);
+  }
+  
+  &__title {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--app-text);
+    margin-bottom: var(--app-space-2);
+  }
+  
+  &__message {
+    font-size: 14px;
+    color: var(--app-text-secondary);
+    text-align: center;
+    max-width: 400px;
+    line-height: 1.6;
+    margin-bottom: var(--app-space-4);
+  }
+  
+  &__actions {
+    display: flex;
+    gap: var(--app-space-3);
+    margin-top: var(--app-space-4);
+  }
+}
+
+/* ========== 通用状态容器 ========== */
+.app-state-container {
+  min-height: 400px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--app-surface);
+  border-radius: var(--app-radius-md);
+  border: 1px solid var(--app-border);
+}
+
+/* ========== 响应式调整 ========== */
+@media (max-width: 768px) {
+  .app-empty,
+  .app-loading,
+  .app-error,
+  .app-no-permission,
+  .app-network-error {
+    padding: var(--app-space-8) var(--app-space-4);
+    
+    &__icon {
+      font-size: 48px;
+    }
+    
+    &__image {
+      width: 120px;
+      height: 120px;
+    }
+    
+    &__title {
+      font-size: 16px;
+    }
+    
+    &__description,
+    &__message {
+      font-size: 13px;
+    }
+  }
+}

@@ -1,0 +1,112 @@
+[project]
+name = "bio-ai-service"
+version = "2.0.0"
+description = "生物多样性AI智能服务 - 基于Python FastAPI构建"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Proprietary" }
+
+dependencies = [
+    # Web框架
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "python-multipart>=0.0.18",
+    "sse-starlette>=2.1.0",
+
+    # LLM SDK (OpenAI-compatible API)
+    "openai>=1.50.0",
+
+    # 向量数据库
+    "qdrant-client>=1.12.0",
+
+    # 文档处理
+    "unstructured[all-docs]>=0.16.0",
+    "pypdf>=5.0.0",
+    "python-docx>=1.1.0",
+    "openpyxl>=3.1.2",
+
+    # 嵌入模型
+    "torch==2.9.1+cpu",
+    "sentence-transformers>=3.0.0",
+
+    # 中文分词 (Schema Linking + BM25)
+    "jieba>=0.42.1",
+
+    # BM25 sparse retrieval (Phase C: Hybrid Search)
+    "rank-bm25>=0.2.2",
+
+    # Redis (OAuth2 Token验证)
+    "redis>=5.2.0",
+
+    # 数据库
+    "sqlalchemy>=2.0.36",
+    "pymysql>=1.1.0",
+    "psycopg2-binary>=2.9.9",
+    "alembic>=1.13.0",
+
+    # HTTP客户端
+    "httpx>=0.28.0",
+    "tenacity>=9.0.0",
+
+    # 配置管理
+    "python-dotenv>=1.0.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.6.0",
+
+    # 报告生成
+    "jinja2>=3.1.4",
+    "weasyprint>=62.0",
+
+    # 日志
+    "python-json-logger>=2.0.7",
+
+    # 监控
+    "prometheus-client>=0.21.0",
+
+    # SQL AST 处理 (权限注入)
+    "sqlglot>=20.0.0",
+
+    # 加密 (Phase 4.7: API key encryption at rest)
+    "cryptography>=42.0.0",
+
+    # OpenTelemetry (Phase 4.8)
+    "opentelemetry-api>=1.25.0",
+    "opentelemetry-sdk>=1.25.0",
+    "opentelemetry-instrumentation-fastapi>=0.46b0",
+    "opentelemetry-instrumentation-httpx>=0.46b0",
+    "opentelemetry-instrumentation-sqlalchemy>=0.46b0",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.25.0",
+
+    # 工具
+    "python-dateutil>=2.9.0",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "pytest-cov>=5.0.0",
+]
+dev = [
+    "ruff>=0.5.0",
+    "mypy>=1.10.0",
+]
+
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]

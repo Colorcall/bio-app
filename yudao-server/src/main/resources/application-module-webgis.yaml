@@ -1,0 +1,58 @@
+# WebGIS 模块的配置项
+# 敏感配置请通过环境变量设置
+webgis:
+  # ArcGIS 配置
+  arcgis:
+    api-key: ${ARCGIS_API_KEY:}  # ArcGIS JavaScript API 的 API Key
+    
+  # 底图配置
+  basemap:
+    default-type: "streets"  # 默认底图类型
+    
+  # 空间参考配置
+  spatial-reference:
+    default-wkid: 4326  # 默认空间参考 WKID，4326 表示 WGS84
+    
+  # 图层类型配置
+  layer-types:
+    - key: "feature"
+      name: "要素图层"
+    - key: "graphics"
+      name: "图形图层"
+    - key: "wms"
+      name: "WMS服务"
+    - key: "wfs"
+      name: "WFS服务"
+    - key: "basemap"
+      name: "底图图层"
+    - key: "vector-tile"
+      name: "矢量切片"
+      
+  # 数据源类型配置
+  datasource-types:
+    - key: "postgis"
+      name: "PostGIS"
+      driver: "org.postgresql.Driver"
+      test-query: "SELECT postgis_version()"
+    - key: "mysql"
+      name: "MySQL"
+      driver: "com.mysql.cj.jdbc.Driver"
+      test-query: "SELECT 1"
+    - key: "oracle"
+      name: "Oracle"
+      driver: "oracle.jdbc.driver.OracleDriver"
+      test-query: "SELECT 1 FROM DUAL"
+    - key: "sqlserver"
+      name: "SQL Server"
+      driver: "com.microsoft.sqlserver.jdbc.SQLServerDriver"
+      test-query: "SELECT 1"
+    - key: "geoserver"
+      name: "GeoServer"
+
+  # GeoServer 配置 - 使用环境变量
+  geoserver:
+    base-url: ${WEBGIS_GEOSERVER_BASE_URL:http://39.106.149.110:8080/geoserver}
+    username: ${WEBGIS_GEOSERVER_USERNAME:admin}
+    password: ${WEBGIS_GEOSERVER_PASSWORD:geoserver}
+    connect-timeout-ms: 10000
+    read-timeout-ms: 15000

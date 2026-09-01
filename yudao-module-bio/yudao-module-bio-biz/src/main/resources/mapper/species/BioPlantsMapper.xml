@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.iocoder.yudao.module.bio.dal.mysql.species.BioPlantsMapper">
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        plant_id, genus_id, species_name_latin, chinese_name, alias, morphology, habitat, 
+        distribution_description, usage_info, protection_level, endangered_level, displayed, 
+        creator_name, remark, community_image_url, flower_image_url, fruit_image_url, notes,
+        creator, create_time, updater, update_time, deleted, tenant_id
+    </sql>
+
+    <!-- 复杂查询可在此处添加自定义SQL -->
+    <select id="getPlantWithTaxonomy" resultType="cn.iocoder.yudao.module.bio.dal.dataobject.species.BioPlantsDO">
+        SELECT p.*,
+            g.name AS genus_name,
+            f.name AS family_name,
+            o.name AS order_name,
+            c.name AS class_name,
+            ph.name AS phylum_name
+        FROM bio_plants p
+        LEFT JOIN bio_genus g ON p.genus_id = g.id
+        LEFT JOIN bio_family f ON g.family_id = f.id
+        LEFT JOIN bio_order o ON f.order_id = o.id
+        LEFT JOIN bio_class c ON o.class_id = c.id
+        LEFT JOIN bio_phylum ph ON c.phylum_id = ph.id
+        WHERE p.plant_id = #{plantId} AND p.deleted = 0
+    </select>
+
+    <!-- 分页查询，支持分类筛选 -->
+    <select id="selectPageWithFilter" resultType="cn.iocoder.yudao.module.bio.dal.dataobject.species.BioPlantsDO">
+        SELECT DISTINCT p.plant_id, p.genus_id, p.species_name_latin, p.chinese_name, p.alias, 
+               p.morphology, p.habitat, p.distribution_description, p.usage_info, 
+               p.protection_level, p.endangered_level, p.displayed, p.creator_name, p.remark, 
+               p.community_image_url, p.leaf_image_url, p.root_image_url, p.stem_image_url, 
+               p.flower_image_url, p.fruit_image_url, p.whole_image_url, p.notes, 
+               p.create_time, p.update_time, p.creator, p.updater, p.deleted, p.tenant_id
+        FROM bio_plants p 
+        LEFT JOIN bio_classification c1 ON p.genus_id = c1.id
+        LEFT JOIN bio_classification c2 ON c1.parent_id = c2.id
+        LEFT JOIN bio_classification c3 ON c2.parent_id = c3.id
+        LEFT JOIN bio_classification c4 ON c3.parent_id = c4.id
+        LEFT JOIN bio_classification c5 ON c4.parent_id = c5.id
+        WHERE p.deleted = 0
+        <if test="chineseName != null and chineseName != ''">
+            AND p.chinese_name LIKE CONCAT('%', #{chineseName}, '%')
+        </if>
+        <if test="speciesNameLatin != null and speciesNameLatin != ''">
+            AND p.species_name_latin LIKE CONCAT('%', #{speciesNameLatin}, '%')
+        </if>
+        <if test="phylumName != null and phylumName != ''">
+            AND c5.name = #{phylumName}
+        </if>
+        <if test="className != null and className != ''">
+            AND c4.name = #{className}
+        </if>
+        <if test="orderName != null and orderName != ''">
+            AND c3.name = #{orderName}
+        </if>
+        <if test="familyName != null and familyName != ''">
+            AND c2.name = #{familyName}
+        </if>
+        <if test="genusName != null and genusName != ''">
+            AND c1.name = #{genusName}
+        </if>
+        <if test="createTimeStart != null">
+            AND p.create_time &gt;= #{createTimeStart}
+        </if>
+        <if test="createTimeEnd != null">
+            AND p.create_time &lt;= #{createTimeEnd}
+        </if>
+        ORDER BY
+        <if test="imageFirst != null and imageFirst">
+            CASE WHEN COALESCE(
+                NULLIF(TRIM(p.community_image_url), ''),
+                NULLIF(TRIM(p.whole_image_url), ''),
+                NULLIF(TRIM(p.leaf_image_url), ''),
+                NULLIF(TRIM(p.root_image_url), ''),
+                NULLIF(TRIM(p.stem_image_url), ''),
+                NULLIF(TRIM(p.flower_image_url), ''),
+                NULLIF(TRIM(p.fruit_image_url), '')
+            ) IS NULL THEN 1 ELSE 0 END ASC,
+        </if>
+        p.create_time DESC
+        LIMIT #{offset}, #{pageSize}
+    </select>
+
+    <!-- 分页查询计数，支持分类筛选 -->
+    <select id="selectCountWithFilter" resultType="long">
+        SELECT COUNT(DISTINCT p.plant_id)
+        FROM bio_plants p 
+        LEFT JOIN bio_classification c1 ON p.genus_id = c1.id
+        LEFT JOIN bio_classification c2 ON c1.parent_id = c2.id
+        LEFT JOIN bio_classification c3 ON c2.parent_id = c3.id
+        LEFT JOIN bio_classification c4 ON c3.parent_id = c4.id
+        LEFT JOIN bio_classification c5 ON c4.parent_id = c5.id
+        WHERE p.deleted = 0
+        <if test="chineseName != null and chineseName != ''">
+            AND p.chinese_name LIKE CONCAT('%', #{chineseName}, '%')
+        </if>
+        <if test="speciesNameLatin != null and speciesNameLatin != ''">
+            AND p.species_name_latin LIKE CONCAT('%', #{speciesNameLatin}, '%')
+        </if>
+        <if test="phylumName != null and phylumName != ''">
+            AND c5.name = #{phylumName}
+        </if>
+        <if test="className != null and className != ''">
+            AND c4.name = #{className}
+        </if>
+        <if test="orderName != null and orderName != ''">
+            AND c3.name = #{orderName}
+        </if>
+        <if test="familyName != null and familyName != ''">
+            AND c2.name = #{familyName}
+        </if>
+        <if test="genusName != null and genusName != ''">
+            AND c1.name = #{genusName}
+        </if>
+        <if test="createTimeStart != null">
+            AND p.create_time &gt;= #{createTimeStart}
+        </if>
+        <if test="createTimeEnd != null">
+            AND p.create_time &lt;= #{createTimeEnd}
+        </if>
+    </select>
+
+    <!-- 导出查询，包含分类层级信息，支持筛选 -->
+    <select id="selectListWithClassification" resultType="cn.iocoder.yudao.module.bio.dal.dataobject.species.BioPlantsDO">
+        SELECT p.plant_id, p.genus_id, p.species_name_latin, p.chinese_name, p.alias, 
+               p.morphology, p.habitat, p.distribution_description, p.usage_info, 
+               p.protection_level, p.endangered_level, p.displayed, p.creator_name, p.remark, 
+               p.community_image_url, p.leaf_image_url, p.root_image_url, p.stem_image_url, 
+               p.flower_image_url, p.fruit_image_url, p.whole_image_url, p.notes, 
+               p.create_time, p.update_time, p.creator, p.updater, p.deleted, p.tenant_id,
+               c1.name AS genusName,
+               c2.name AS familyName,
+               c3.name AS orderName,
+               c4.name AS className,
+               c5.name AS phylumName
+        FROM bio_plants p 
+        LEFT JOIN bio_classification c1 ON p.genus_id = c1.id AND c1.tenant_id = #{tenantId}
+        LEFT JOIN bio_classification c2 ON c1.parent_id = c2.id AND c2.tenant_id = #{tenantId}
+        LEFT JOIN bio_classification c3 ON c2.parent_id = c3.id AND c3.tenant_id = #{tenantId}
+        LEFT JOIN bio_classification c4 ON c3.parent_id = c4.id AND c4.tenant_id = #{tenantId}
+        LEFT JOIN bio_classification c5 ON c4.parent_id = c5.id AND c5.tenant_id = #{tenantId}
+        WHERE p.deleted = 0 AND p.tenant_id = #{tenantId}
+        <if test="chineseName != null and chineseName != ''">
+            AND p.chinese_name LIKE CONCAT('%', #{chineseName}, '%')
+        </if>
+        <if test="speciesNameLatin != null and speciesNameLatin != ''">
+            AND p.species_name_latin LIKE CONCAT('%', #{speciesNameLatin}, '%')
+        </if>
+        <if test="protectionLevel != null and protectionLevel != ''">
+            AND p.protection_level = #{protectionLevel}
+        </if>
+        <if test="endangeredLevel != null and endangeredLevel != ''">
+            AND p.endangered_level = #{endangeredLevel}
+        </if>
+        <if test="createTimeStart != null">
+            AND p.create_time &gt;= #{createTimeStart}
+        </if>
+        <if test="createTimeEnd != null">
+            AND p.create_time &lt;= #{createTimeEnd}
+        </if>
+        ORDER BY p.create_time DESC
+    </select>
+
+    <!-- 全文搜索 -->
+    <select id="fullTextSearch" resultType="cn.iocoder.yudao.module.bio.dal.dataobject.species.BioPlantsDO">
+        SELECT plant_id, genus_id, species_name_latin, chinese_name, alias,
+               community_image_url AS appearanceImageUrl, protection_level, endangered_level
+        FROM bio_plants 
+        WHERE deleted = 0 
+        AND (
+            MATCH(chinese_name, alias, species_name_latin) AGAINST(#{keyword} IN NATURAL LANGUAGE MODE)
+            OR chinese_name LIKE CONCAT('%', #{keyword}, '%')
+            OR alias LIKE CONCAT('%', #{keyword}, '%')
+            OR species_name_latin LIKE CONCAT('%', #{keyword}, '%')
+        )
+        ORDER BY MATCH(chinese_name, alias, species_name_latin) AGAINST(#{keyword} IN NATURAL LANGUAGE MODE) DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

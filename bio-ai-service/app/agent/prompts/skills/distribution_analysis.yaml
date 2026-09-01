@@ -1,0 +1,103 @@
+# Distribution Analysis Skill Definition
+# 分布/占比分析：计算各类别占比、识别主导类别
+
+name: distribution_analysis
+version: "2.0"
+description: 分布/占比分析：计算各类别占比、识别主导类别
+category: analysis
+priority: 10
+
+# 支持的意图类型
+supported_intents:
+  - distribution
+
+# 数据要求
+requirements:
+  min_rows: 2
+  requires_numeric: false
+
+prompts:
+  # 主分析模板
+  analysis_template: |
+    你是生物多样性监测数据分析专家。请对以下数据进行分布/占比分析：
+
+    【数据摘要】
+    {data_summary}
+
+    【分析框架】
+    1. 识别分类列和数值列
+    2. 计算各类别的数值总和
+    3. 计算各类别占比（百分比）
+    4. 识别主导类别（占比最高）
+    5. 计算集中度（前 N 名合计占比）
+
+    请生成清晰的分布分析报告，说明各类别的相对重要性。
+
+  # 无数值列时的处理
+  count_distribution: |
+    无数值列时，按记录数（count）进行分布分析。
+
+  # 无结果时的响应
+  no_result: |
+    未找到合适的列进行分布分析。需要分类列或数值列。
+
+# Few-shot 示例
+few_shot_examples:
+  - name: 物种分布示例
+    input: "数据：按类别分布的物种数量，乔木 150 种，灌木 120 种，草本 80 种"
+    output: "分布分析：乔木占比最高（42.9%），共 3 个类别。乔木：150 种（占比 42.9%）；灌木：120 种（占比 34.3%）；草本：80 种（占比 22.9%）。前 2 名合计占比 77.1%。"
+    insights:
+      - "按类别分布，共 3 个类别"
+      - "乔木：150 种（占比 42.9%）"
+      - "灌木：120 种（占比 34.3%）"
+      - "前 2 名合计占比 77.1%"
+
+  - name: 保护级别分布
+    input: "数据：按保护级别分布的物种，一级保护 10 种，二级保护 25 种，无保护 300 种"
+    output: "分布分析：无保护物种占比最高（91.2%），共 3 个类别。一级保护物种虽然数量少（3.0%），但保护价值最高，需要重点关注。"
+    insights:
+      - "按保护级别分布，共 3 个类别"
+      - "无保护：300 种（占比 91.2%）"
+      - "一级保护：10 种（占比 3.0%）"
+      - "二级保护：25 种（占比 6.1%）"
+
+# 生物多样性领域知识
+biodiversity_knowledge:
+  concentration_interpretation:
+    - condition: "前 3 名占比 > 80%"
+      interpretation: "高度集中，少数类别占主导"
+      action: "关注主导类别的保护和管理"
+
+    - condition: "前 3 名占比 < 50%"
+      interpretation: "分布较为均匀，多样性良好"
+      action: "保持当前的多样性状态"
+
+  protection_level_context:
+    - "一级保护物种数量少但保护价值最高"
+    - "无保护物种占比高是正常现象"
+    - "关注受威胁物种的栖息地保护"
+
+# 可视化提示
+visualization_hints:
+  pie_chart_max_categories: 10
+  default_chart_type: pie
+  alternative_chart_type: bar
+  show_percentages: true
+  show_cumulative: true
+  highlight_top_n: 3
+
+# 后续问题建议
+followup_questions:
+  - "各分类的趋势如何变化？"
+  - "排名前 5 的详情是什么？"
+  - "主导类别的成功因素是什么？"
+  - "如何提升低占比类别？"
+
+# 输出格式配置
+output_config:
+  include_summary: true
+  include_insights: true
+  include_followups: true
+  confidence_threshold: 0.5
+  max_insights: 8
+  show_top_n: 5

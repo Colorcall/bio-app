@@ -1,0 +1,396 @@
+/**
+ * Element Plus 组件主题覆盖
+ * 基于 design-tokens.css 定义的变量统一组件视觉
+ */
+
+/* ========== Button 按钮 ========== */
+.el-button {
+  border-radius: var(--app-radius-md);
+  transition: all var(--app-transition-base);
+  font-weight: 500;
+  
+  &--primary {
+    background-color: var(--app-primary);
+    border-color: var(--app-primary);
+    
+    &:hover {
+      background-color: var(--app-primary-hover);
+      border-color: var(--app-primary-hover);
+    }
+    
+    &:active {
+      background-color: var(--app-primary-active);
+      border-color: var(--app-primary-active);
+    }
+  }
+  
+  /* 关键 CTA 使用强调色 */
+  &.btn-accent {
+    background-color: var(--app-accent);
+    border-color: var(--app-accent);
+    color: #fff;
+    
+    &:hover {
+      background-color: var(--app-accent-hover);
+      border-color: var(--app-accent-hover);
+    }
+    
+    &:active {
+      background-color: var(--app-accent-active);
+      border-color: var(--app-accent-active);
+    }
+  }
+}
+
+/* ========== Input 输入框 ========== */
+.el-input {
+  &__wrapper {
+    border-radius: var(--app-radius-md);
+    transition: all var(--app-transition-base);
+    background-color: var(--app-surface);
+    border: 1px solid var(--app-border);
+    box-shadow: var(--app-shadow-sm);
+    
+    &:hover {
+      border-color: var(--app-primary-light);
+    }
+    
+    &.is-focus {
+      border-color: var(--app-primary);
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.1);
+    }
+  }
+  
+  &__inner {
+    color: var(--app-text);
+    
+    &::placeholder {
+      color: var(--app-text-muted);
+    }
+  }
+  
+  &.is-disabled &__wrapper {
+    background-color: var(--app-surface-2);
+    border-color: var(--app-border-light);
+  }
+}
+
+/* ========== Select 选择器 ========== */
+.el-select {
+  .el-input__wrapper {
+    border-radius: var(--app-radius-md);
+  }
+}
+
+.el-select-dropdown {
+  border-radius: var(--app-radius-md);
+  border: 1px solid var(--app-border);
+  box-shadow: var(--app-shadow-lg);
+}
+
+/* ========== Form 表单 ========== */
+.el-form {
+  &-item {
+    &__label {
+      color: var(--app-text-secondary);
+      font-weight: 500;
+    }
+    
+    &__error {
+      color: var(--app-danger);
+      font-size: 12px;
+    }
+  }
+}
+
+/* ========== Table 表格 ========== */
+.el-table {
+  border-radius: var(--app-radius-md);
+  overflow: hidden;
+  
+  &__header {
+    th {
+      background-color: var(--app-surface-2);
+      color: var(--app-text-secondary);
+      font-weight: 600;
+      border-bottom: 1px solid var(--app-border);
+    }
+  }
+  
+  &__body {
+    tr {
+      &:hover > td {
+        background-color: var(--app-surface-hover) !important;
+      }
+    }
+    
+    td {
+      border-bottom: 1px solid var(--app-border-light);
+      color: var(--app-text);
+    }
+  }
+  
+  &__empty-text {
+    color: var(--app-text-muted);
+  }
+  
+  /* 斑马纹 */
+  &--striped .el-table__body tr.el-table__row--striped td {
+    background-color: var(--app-surface-2);
+  }
+}
+
+/* ========== Dialog 对话框 ========== */
+.el-dialog {
+  border-radius: var(--app-radius-lg);
+  box-shadow: var(--app-shadow-xl);
+  
+  &__header {
+    border-bottom: 1px solid var(--app-divider);
+    padding: var(--app-space-6);
+  }
+  
+  &__title {
+    color: var(--app-text);
+    font-weight: 600;
+    font-size: 18px;
+  }
+  
+  &__body {
+    padding: var(--app-space-6);
+    color: var(--app-text);
+  }
+  
+  &__footer {
+    border-top: 1px solid var(--app-divider);
+    padding: var(--app-space-6);
+  }
+}
+
+/* ========== Drawer 抽屉 ========== */
+.el-drawer {
+  &__header {
+    border-bottom: 1px solid var(--app-divider);
+    padding: var(--app-space-6);
+    margin-bottom: 0;
+  }
+  
+  &__title {
+    color: var(--app-text);
+    font-weight: 600;
+    font-size: 18px;
+  }
+  
+  &__body {
+    padding: var(--app-space-6);
+  }
+}
+
+/* ========== Card 卡片 ========== */
+.el-card {
+  border-radius: var(--app-radius-md);
+  border: 1px solid var(--app-border);
+  box-shadow: var(--app-shadow-sm);
+  background-color: var(--app-surface);
+  
+  &__header {
+    border-bottom: 1px solid var(--app-divider);
+    padding: var(--app-space-4) var(--app-space-6);
+    font-weight: 600;
+    color: var(--app-text);
+  }
+  
+  &__body {
+    padding: var(--app-space-6);
+    color: var(--app-text);
+  }
+}
+
+/* ========== Tag 标签 ========== */
+.el-tag {
+  border-radius: var(--app-radius-sm);
+  
+  &--primary {
+    background-color: rgba(16, 185, 129, 0.1);
+    border-color: var(--app-primary-light);
+    color: var(--app-primary-dark);
+  }
+  
+  &--success {
+    background-color: rgba(16, 185, 129, 0.1);
+    border-color: var(--app-success);
+    color: var(--app-success);
+  }
+  
+  &--warning {
+    background-color: rgba(245, 158, 11, 0.1);
+    border-color: var(--app-warning);
+    color: var(--app-warning);
+  }
+  
+  &--danger {
+    background-color: rgba(239, 68, 68, 0.1);
+    border-color: var(--app-danger);
+    color: var(--app-danger);
+  }
+}
+
+/* ========== Badge 徽章 ========== */
+.el-badge {
+  &__content {
+    background-color: var(--app-danger);
+    border-radius: var(--app-radius-xl);
+  }
+}
+
+/* ========== Pagination 分页 ========== */
+.el-pagination {
+  .btn-prev,
+  .btn-next,
+  .el-pager li {
+    border-radius: var(--app-radius-sm);
+    transition: all var(--app-transition-base);
+    
+    &:hover {
+      color: var(--app-primary);
+    }
+    
+    &.is-active {
+      background-color: var(--app-primary);
+      color: #fff;
+    }
+  }
+}
+
+/* ========== Message 消息提示 ========== */
+.el-message {
+  border-radius: var(--app-radius-md);
+  box-shadow: var(--app-shadow-lg);
+  
+  &--success {
+    background-color: rgba(16, 185, 129, 0.1);
+    border-color: var(--app-success);
+    
+    .el-message__content {
+      color: var(--app-success);
+    }
+  }
+  
+  &--warning {
+    background-color: rgba(245, 158, 11, 0.1);
+    border-color: var(--app-warning);
+    
+    .el-message__content {
+      color: var(--app-warning);
+    }
+  }
+  
+  &--error {
+    background-color: rgba(239, 68, 68, 0.1);
+    border-color: var(--app-danger);
+    
+    .el-message__content {
+      color: var(--app-danger);
+    }
+  }
+}
+
+/* ========== Loading 加载 ========== */
+.el-loading-mask {
+  background-color: rgba(255, 255, 255, 0.8);
+}
+
+.dark .el-loading-mask {
+  background-color: rgba(15, 23, 42, 0.8);
+}
+
+.el-loading-spinner {
+  .path {
+    stroke: var(--app-primary);
+  }
+  
+  .el-loading-text {
+    color: var(--app-text);
+  }
+}
+
+/* ========== Tooltip 提示 ========== */
+.el-tooltip__popper {
+  border-radius: var(--app-radius-sm);
+  box-shadow: var(--app-shadow-md);
+}
+
+/* ========== Popover 弹出框 ========== */
+.el-popover {
+  border-radius: var(--app-radius-md);
+  border: 1px solid var(--app-border);
+  box-shadow: var(--app-shadow-lg);
+}
+
+/* ========== Switch 开关 ========== */
+.el-switch {
+  &.is-checked .el-switch__core {
+    background-color: var(--app-primary);
+    border-color: var(--app-primary);
+  }
+}
+
+/* ========== Checkbox 复选框 ========== */
+.el-checkbox {
+  &__input.is-checked .el-checkbox__inner {
+    background-color: var(--app-primary);
+    border-color: var(--app-primary);
+  }
+  
+  &__input.is-focus .el-checkbox__inner {
+    border-color: var(--app-primary);
+  }
+}
+
+/* ========== Radio 单选框 ========== */
+.el-radio {
+  &__input.is-checked .el-radio__inner {
+    background-color: var(--app-primary);
+    border-color: var(--app-primary);
+  }
+}
+
+/* ========== DatePicker 日期选择器 ========== */
+.el-date-picker {
+  border-radius: var(--app-radius-md);
+  box-shadow: var(--app-shadow-lg);
+}
+
+.el-picker-panel {
+  border-radius: var(--app-radius-md);
+  border: 1px solid var(--app-border);
+}
+
+/* ========== Tabs 标签页 ========== */
+.el-tabs {
+  &__item {
+    &.is-active {
+      color: var(--app-primary);
+    }
+    
+    &:hover {
+      color: var(--app-primary-light);
+    }
+  }
+  
+  &__active-bar {
+    background-color: var(--app-primary);
+  }
+}
+
+/* ========== Steps 步骤条 ========== */
+.el-step {
+  &__head.is-finish {
+    color: var(--app-primary);
+    border-color: var(--app-primary);
+  }
+  
+  &__title.is-finish {
+    color: var(--app-primary);
+  }
+}

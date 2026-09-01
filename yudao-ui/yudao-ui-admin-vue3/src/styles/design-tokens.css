@@ -1,0 +1,128 @@
+/**
+ * Design Tokens - Biodiversity System
+ * 生物多样性系统设计令牌
+ * 
+ * 用途：统一全站视觉语言（颜色、形态、间距、图表）
+ * 优先级：层级与对比度 > 装饰性效果
+ */
+
+:root {
+  /* ========== 颜色系统 - 主色（生态绿） ========== */
+  --app-primary: #10b981;
+  --app-primary-light: #34d399;
+  --app-primary-lighter: #6ee7b7;
+  --app-primary-dark: #059669;
+  --app-primary-darker: #047857;
+  
+  /* 主色 hover/active 状态 */
+  --app-primary-hover: #059669;
+  --app-primary-active: #047857;
+  
+  /* ========== 颜色系统 - 强调色（琥珀橙，仅关键 CTA） ========== */
+  --app-accent: #f59e0b;
+  --app-accent-light: #fbbf24;
+  --app-accent-dark: #d97706;
+  --app-accent-hover: #d97706;
+  --app-accent-active: #b45309;
+  
+  /* ========== 颜色系统 - 语义色 ========== */
+  --app-success: #10b981;
+  --app-warning: #f59e0b;
+  --app-danger: #ef4444;
+  --app-info: #3b82f6;
+  
+  /* ========== 颜色系统 - 中性色（浅色模式） ========== */
+  --app-bg: #f8fafc;
+  --app-surface: #ffffff;
+  --app-surface-2: #f1f5f9;
+  --app-surface-hover: #f8fafc;
+  
+  --app-text: #0f172a;
+  --app-text-secondary: #475569;
+  --app-text-muted: #64748b;
+  --app-text-disabled: #94a3b8;
+  
+  --app-border: #e2e8f0;
+  --app-border-light: #f1f5f9;
+  --app-divider: #e2e8f0;
+  
+  /* ========== 形态系统 - 圆角 ========== */
+  --app-radius-sm: 6px;
+  --app-radius-md: 12px;
+  --app-radius-lg: 16px;
+  --app-radius-xl: 24px;
+  
+  /* ========== 形态系统 - 阴影 ========== */
+  --app-shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  --app-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  --app-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+  --app-shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+  
+  /* ========== 间距系统 ========== */
+  --app-space-1: 4px;
+  --app-space-2: 8px;
+  --app-space-3: 12px;
+  --app-space-4: 16px;
+  --app-space-5: 20px;
+  --app-space-6: 24px;
+  --app-space-8: 32px;
+  --app-space-10: 40px;
+  --app-space-12: 48px;
+  
+  /* ========== 图表系统 - Series 配色（浅色模式） ========== */
+  --chart-series-1: #10b981;
+  --chart-series-2: #3b82f6;
+  --chart-series-3: #f59e0b;
+  --chart-series-4: #8b5cf6;
+  --chart-series-5: #ec4899;
+  --chart-series-6: #06b6d4;
+  --chart-series-7: #84cc16;
+  --chart-series-8: #f97316;
+  
+  /* 图表辅助元素 */
+  --chart-axis: #94a3b8;
+  --chart-grid: #e2e8f0;
+  --chart-tooltip-bg: rgba(255, 255, 255, 0.95);
+  --chart-tooltip-border: #e2e8f0;
+  --chart-tooltip-text: #0f172a;
+  --chart-legend-text: #475569;
+}
+
+/* ========== 深色模式 ========== */
+.dark {
+  /* 中性色（深色模式） */
+  --app-bg: #0f172a;
+  --app-surface: #1e293b;
+  --app-surface-2: #334155;
+  --app-surface-hover: #334155;
+  
+  --app-text: #f1f5f9;
+  --app-text-secondary: #cbd5e1;
+  --app-text-muted: #94a3b8;
+  --app-text-disabled: #64748b;
+  
+  --app-border: #334155;
+  --app-border-light: #475569;
+  --app-divider: #334155;
+  
+  /* 阴影（深色模式需要更强对比） */
+  --app-shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.3);
+  --app-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -1px rgba(0, 0, 0, 0.3);
+  --app-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.5), 0 4px 6px -2px rgba(0, 0, 0, 0.4);
+  --app-shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.6), 0 10px 10px -5px rgba(0, 0, 0, 0.5);
+  
+  /* 图表系统（深色模式） */
+  --chart-axis: #64748b;
+  --chart-grid: #334155;
+  --chart-tooltip-bg: rgba(30, 41, 59, 0.95);
+  --chart-tooltip-border: #475569;
+  --chart-tooltip-text: #f1f5f9;
+  --chart-legend-text: #cbd5e1;
+}
+
+/* ========== 过渡动画 ========== */
+:root {
+  --app-transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --app-transition-base: 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  --app-transition-slow: 300ms cubic-bezier(0.4, 0, 0.2, 1);
+}

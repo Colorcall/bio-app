@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.iocoder.yudao.module.bio.dal.mysql.species.BioFungiMapper">
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        fungi_id, genus_id, species_name_latin, chinese_name, alias, morphology, habitat,
+        distribution_description, usage_info, protection_level, endangered_level, displayed, image_url, notes,
+        creator, create_time, updater, update_time, deleted, tenant_id
+    </sql>
+
+    <!-- 导出查询，包含分类层级信息，支持筛选 -->
+    <select id="selectListWithClassification" resultType="cn.iocoder.yudao.module.bio.dal.dataobject.species.BioFungiDO">
+        SELECT f.fungi_id, f.genus_id, f.species_name_latin, f.chinese_name, f.alias,
+               f.morphology, f.habitat, f.distribution_description, f.usage_info,
+               f.protection_level, f.endangered_level, f.displayed, f.image_url, f.notes,
+               f.create_time, f.update_time, f.creator, f.updater, f.deleted, f.tenant_id,
+               c1.name AS genusName,
+               c2.name AS familyName,
+               c3.name AS orderName,
+               c4.name AS className,
+               c5.name AS phylumName
+        FROM bio_fungi f
+        LEFT JOIN bio_classification c1 ON f.genus_id = c1.id AND c1.tenant_id = #{tenantId}
+        LEFT JOIN bio_classification c2 ON c1.parent_id = c2.id AND c2.tenant_id = #{tenantId}
+        LEFT JOIN bio_classification c3 ON c2.parent_id = c3.id AND c3.tenant_id = #{tenantId}
+        LEFT JOIN bio_classification c4 ON c3.parent_id = c4.id AND c4.tenant_id = #{tenantId}
+        LEFT JOIN bio_classification c5 ON c4.parent_id = c5.id AND c5.tenant_id = #{tenantId}
+        WHERE f.deleted = 0 AND f.tenant_id = #{tenantId}
+        <if test="chineseName != null and chineseName != ''">
+            AND f.chinese_name LIKE CONCAT('%', #{chineseName}, '%')
+        </if>
+        <if test="speciesNameLatin != null and speciesNameLatin != ''">
+            AND f.species_name_latin LIKE CONCAT('%', #{speciesNameLatin}, '%')
+        </if>
+        <if test="protectionLevel != null and protectionLevel != ''">
+            AND f.protection_level = #{protectionLevel}
+        </if>
+        <if test="endangeredLevel != null and endangeredLevel != ''">
+            AND f.endangered_level = #{endangeredLevel}
+        </if>
+        <if test="createTimeStart != null">
+            AND f.create_time &gt;= #{createTimeStart}
+        </if>
+        <if test="createTimeEnd != null">
+            AND f.create_time &lt;= #{createTimeEnd}
+        </if>
+        ORDER BY f.create_time DESC
+    </select>
+
+    <!-- 分页查询，支持分类筛选 -->
+    <select id="selectPageWithFilter" resultType="cn.iocoder.yudao.module.bio.dal.dataobject.species.BioFungiDO">
+        SELECT DISTINCT f.fungi_id, f.genus_id, f.species_name_latin, f.chinese_name, f.alias,
+               f.morphology, f.habitat, f.distribution_description, f.usage_info,
+               f.protection_level, f.endangered_level, f.displayed, f.image_url, f.notes,
+               f.create_time, f.update_time, f.creator, f.updater, f.deleted, f.tenant_id
+        FROM bio_fungi f
+        LEFT JOIN bio_classification c1 ON f.genus_id = c1.id
+        LEFT JOIN bio_classification c2 ON c1.parent_id = c2.id
+        LEFT JOIN bio_classification c3 ON c2.parent_id = c3.id
+        LEFT JOIN bio_classification c4 ON c3.parent_id = c4.id
+        LEFT JOIN bio_classification c5 ON c4.parent_id = c5.id
+        WHERE f.deleted = 0
+        <if test="chineseName != null and chineseName != ''">
+            AND f.chinese_name LIKE CONCAT('%', #{chineseName}, '%')
+        </if>
+        <if test="speciesNameLatin != null and speciesNameLatin != ''">
+            AND f.species_name_latin LIKE CONCAT('%', #{speciesNameLatin}, '%')
+        </if>
+        <if test="phylumName != null and phylumName != ''">
+            AND c5.name = #{phylumName}
+        </if>
+        <if test="className != null and className != ''">
+            AND c4.name = #{className}
+        </if>
+        <if test="orderName != null and orderName != ''">
+            AND c3.name = #{orderName}
+        </if>
+        <if test="familyName != null and familyName != ''">
+            AND c2.name = #{familyName}
+        </if>
+        <if test="genusName != null and genusName != ''">
+            AND c1.name = #{genusName}
+        </if>
+        <if test="createTimeStart != null">
+            AND f.create_time &gt;= #{createTimeStart}
+        </if>
+        <if test="createTimeEnd != null">
+            AND f.create_time &lt;= #{createTimeEnd}
+        </if>
+        ORDER BY
+        <if test="imageFirst != null and imageFirst">
+            CASE WHEN NULLIF(TRIM(f.image_url), '') IS NULL THEN 1 ELSE 0 END ASC,
+        </if>
+        f.create_time DESC
+        LIMIT #{offset}, #{pageSize}
+    </select>
+
+    <!-- 分页查询计数，支持分类筛选 -->
+    <select id="selectCountWithFilter" resultType="long">
+        SELECT COUNT(DISTINCT f.fungi_id)
+        FROM bio_fungi f
+        LEFT JOIN bio_classification c1 ON f.genus_id = c1.id
+        LEFT JOIN bio_classification c2 ON c1.parent_id = c2.id
+        LEFT JOIN bio_classification c3 ON c2.parent_id = c3.id
+        LEFT JOIN bio_classification c4 ON c3.parent_id = c4.id
+        LEFT JOIN bio_classification c5 ON c4.parent_id = c5.id
+        WHERE f.deleted = 0
+        <if test="chineseName != null and chineseName != ''">
+            AND f.chinese_name LIKE CONCAT('%', #{chineseName}, '%')
+        </if>
+        <if test="speciesNameLatin != null and speciesNameLatin != ''">
+            AND f.species_name_latin LIKE CONCAT('%', #{speciesNameLatin}, '%')
+        </if>
+        <if test="phylumName != null and phylumName != ''">
+            AND c5.name = #{phylumName}
+        </if>
+        <if test="className != null and className != ''">
+            AND c4.name = #{className}
+        </if>
+        <if test="orderName != null and orderName != ''">
+            AND c3.name = #{orderName}
+        </if>
+        <if test="familyName != null and familyName != ''">
+            AND c2.name = #{familyName}
+        </if>
+        <if test="genusName != null and genusName != ''">
+            AND c1.name = #{genusName}
+        </if>
+        <if test="createTimeStart != null">
+            AND f.create_time &gt;= #{createTimeStart}
+        </if>
+        <if test="createTimeEnd != null">
+            AND f.create_time &lt;= #{createTimeEnd}
+        </if>
+    </select>
+
+    <!-- 全文搜索 -->
+    <select id="fullTextSearch" resultType="cn.iocoder.yudao.module.bio.dal.dataobject.species.BioFungiDO">
+        SELECT fungi_id, genus_id, species_name_latin, chinese_name, alias,
+               image_url AS appearanceImageUrl, protection_level, endangered_level
+        FROM bio_fungi 
+        WHERE deleted = 0 
+        AND (
+            MATCH(chinese_name, alias, species_name_latin) AGAINST(#{keyword} IN NATURAL LANGUAGE MODE)
+            OR chinese_name LIKE CONCAT('%', #{keyword}, '%')
+            OR alias LIKE CONCAT('%', #{keyword}, '%')
+            OR species_name_latin LIKE CONCAT('%', #{keyword}, '%')
+        )
+        ORDER BY MATCH(chinese_name, alias, species_name_latin) AGAINST(#{keyword} IN NATURAL LANGUAGE MODE) DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

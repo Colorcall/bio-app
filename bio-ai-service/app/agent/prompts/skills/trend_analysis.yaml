@@ -1,0 +1,113 @@
+# Trend Analysis Skill Definition
+# 时间序列/趋势分析：识别增长/下降趋势、增长率、峰值/谷值
+
+name: trend_analysis
+version: "2.0"
+description: 时间序列/趋势分析：识别增长/下降趋势、增长率、峰值/谷值
+category: analysis
+priority: 10
+
+# 支持的意图类型
+supported_intents:
+  - trend
+
+# 数据要求
+requirements:
+  min_rows: 2
+  requires_numeric: true
+
+prompts:
+  # 主分析模板
+  analysis_template: |
+    你是生物多样性监测数据分析专家。请分析以下时间序列数据：
+
+    【数据摘要】
+    {data_summary}
+
+    【分析框架】
+    1. 趋势方向识别（上升/下降/持平）
+    2. 变化幅度计算（增长率）
+    3. 峰值/谷值检测
+    4. 周期性分析（如适用）
+
+    请基于以上框架，生成专业的数据分析报告。
+
+  # 数据不足时的响应
+  insufficient_data: |
+    数据点不足，无法分析趋势。至少需要 2 个数据点才能进行趋势分析。
+
+  # 无结果时的响应
+  no_result: |
+    未找到可分析趋势的数值列。请确认数据中包含数值类型的字段。
+
+# Few-shot 示例
+few_shot_examples:
+  - name: 上升趋势示例
+    input: "数据：2023 年 1 月物种数量 150，2 月 165，3 月 180"
+    output: "物种数量呈现稳步上升趋势，季度增长 20%。从 1 月的 150 增加到 3 月的 180，平均每月增长约 15 个物种。"
+    insights:
+      - "整体呈上升趋势"
+      - "季度增长 20%"
+      - "峰值出现在 3 月"
+
+  - name: 稳定波动示例
+    input: "数据：月度监测记录波动在 100-110 之间"
+    output: "监测数据保持相对稳定，波动幅度小于 10%。数据在 100-110 的范围内小幅波动，表明系统运行稳定。"
+    insights:
+      - "整体保持稳定"
+      - "波动幅度小于 10%"
+      - "无明显趋势"
+
+  - name: 下降趋势示例
+    input: "数据：1 月 200，2 月 180，3 月 150"
+    output: "监测数据呈现明显下降趋势，季度下降 25%。从 1 月的 200 下降到 3 月的 150，需要关注下降原因并采取相应措施。"
+    insights:
+      - "整体呈下降趋势"
+      - "季度下降 25%"
+      - "需要预警并调查原因"
+
+# 生物多样性领域知识
+biodiversity_knowledge:
+  thresholds:
+    - name: 物种数量增长预警
+      condition: "增长超过 50%"
+      interpretation: "可能表示入侵物种或监测方法变化"
+      action: "建议调查增长原因"
+
+    - name: 物种数量下降预警
+      condition: "下降超过 30%"
+      interpretation: "需要预警并调查原因"
+      action: "立即启动保护调查"
+
+    - name: 香农指数良好
+      condition: "香农指数 > 2.0"
+      interpretation: "表示良好的生物多样性"
+      action: "继续保持当前保护措施"
+
+    - name: 物种丰富度低
+      condition: "物种数量 < 10"
+      interpretation: "生物多样性较低"
+      action: "考虑增加栖息地多样性"
+
+# 可视化提示
+visualization_hints:
+  default_chart_type: line
+  emphasize_change: true
+  show_annotations: true
+  show_growth_rate: true
+  highlight_extremes: true
+
+# 后续问题建议
+followup_questions:
+  - "哪些因素导致了这个趋势？"
+  - "未来趋势预测如何？"
+  - "这个趋势是否正常？"
+  - "需要采取什么措施？"
+
+# 输出格式配置
+output_config:
+  include_summary: true
+  include_insights: true
+  include_followups: true
+  confidence_threshold: 0.5
+  max_insights: 5

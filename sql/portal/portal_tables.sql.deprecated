@@ -1,0 +1,91 @@
+-- ==========================================
+-- Portal 网页信息管理模块 - 数据库表结构
+-- ==========================================
+
+-- 1. 新闻管理表
+CREATE TABLE IF NOT EXISTS `portal_news` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '新闻ID',
+  `title` varchar(200) NOT NULL COMMENT '新闻标题',
+  `summary` varchar(500) DEFAULT NULL COMMENT '新闻摘要',
+  `content` text NOT NULL COMMENT '新闻内容（富文本）',
+  `cover_image` varchar(500) DEFAULT NULL COMMENT '封面图片URL',
+  `author` varchar(100) DEFAULT NULL COMMENT '作者',
+  `category` varchar(50) DEFAULT 'general' COMMENT '分类：general-综合,conservation-保护,research-研究,education-教育',
+  `status` tinyint NOT NULL DEFAULT 0 COMMENT '状态：0-草稿,1-已发布,2-已下线',
+  `publish_time` datetime DEFAULT NULL COMMENT '发布时间',
+  `view_count` int DEFAULT 0 COMMENT '浏览次数',
+  `is_featured` tinyint DEFAULT 0 COMMENT '是否推荐到首页：0-否,1-是',
+  `sort` int DEFAULT 0 COMMENT '排序（数字越大越靠前）',
+  `creator` varchar(64) DEFAULT '' COMMENT '创建者',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updater` varchar(64) DEFAULT '' COMMENT '更新者',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
+  PRIMARY KEY (`id`),
+  INDEX `idx_tenant_id` (`tenant_id`),
+  INDEX `idx_status` (`status`),
+  INDEX `idx_publish_time` (`publish_time`),
+  INDEX `idx_is_featured` (`is_featured`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='网页新闻管理';
+
+-- 2. 轮播图/统计卡片管理表
+CREATE TABLE IF NOT EXISTS `portal_carousel` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  `title` varchar(200) NOT NULL COMMENT '标题',
+  `type` varchar(50) NOT NULL COMMENT '类型：banner-轮播图,stat-统计卡片',
+  `image_url` varchar(500) DEFAULT NULL COMMENT '图片URL',
+  `link_url` varchar(500) DEFAULT NULL COMMENT '跳转链接',
+  `value` varchar(100) DEFAULT NULL COMMENT '统计值（仅统计卡片使用）',
+  `description` varchar(500) DEFAULT NULL COMMENT '描述',
+  `icon` varchar(50) DEFAULT NULL COMMENT '图标（仅统计卡片使用）',
+  `icon_color` varchar(50) DEFAULT NULL COMMENT '图标颜色（仅统计卡片使用）',
+  `status` tinyint NOT NULL DEFAULT 1 COMMENT '状态：0-禁用,1-启用',
+  `sort` int DEFAULT 0 COMMENT '排序（数字越大越靠前）',
+  `creator` varchar(64) DEFAULT '' COMMENT '创建者',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updater` varchar(64) DEFAULT '' COMMENT '更新者',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
+  PRIMARY KEY (`id`),
+  INDEX `idx_tenant_id` (`tenant_id`),
+  INDEX `idx_type` (`type`),
+  INDEX `idx_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='轮播图和统计卡片管理';
+
+-- 3. 保护区信息管理表
+CREATE TABLE IF NOT EXISTS `portal_reserve_info` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  `type` varchar(50) NOT NULL COMMENT '信息类型：hours-开放时间,location-位置信息,contact-联系方式,about-关于我们,mission-使命愿景',
+  `title` varchar(200) NOT NULL COMMENT '标题',
+  `content` text NOT NULL COMMENT '内容',
+  `icon` varchar(50) DEFAULT NULL COMMENT '图标',
+  `extra_data` json DEFAULT NULL COMMENT '额外数据（JSON格式，如地图坐标、联系电话等）',
+  `status` tinyint NOT NULL DEFAULT 1 COMMENT '状态：0-禁用,1-启用',
+  `sort` int DEFAULT 0 COMMENT '排序',
+  `creator` varchar(64) DEFAULT '' COMMENT '创建者',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updater` varchar(64) DEFAULT '' COMMENT '更新者',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
+  PRIMARY KEY (`id`),
+  INDEX `idx_tenant_id` (`tenant_id`),
+  INDEX `idx_type` (`type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='保护区信息管理';
+
+-- 插入示例数据
+-- 统计卡片示例
+INSERT INTO `portal_carousel` (`title`, `type`, `image_url`, `value`, `description`, `icon`, `icon_color`, `status`, `sort`, `tenant_id`) VALUES
+('物种数量', 'stat', 'https://images.unsplash.com/photo-1728932827680-6ff5c5e30f38', '2,847+', '已记录物种', 'Leaf', 'bg-[#3d4a35] text-white', 1, 100, 1),
+('保护区面积', 'stat', 'https://images.unsplash.com/photo-1441974231531-c6227db76b6e', '5,000+', '公顷保护区', 'Trees', 'bg-[#7a8f6d] text-white', 1, 90, 1),
+('濒危物种', 'stat', 'https://images.unsplash.com/photo-1564760055775-d63b17a55c44', '127', '受保护物种', 'Shield', 'bg-[#c4af7b] text-[#3d4a35]', 1, 80, 1),
+('年访客量', 'stat', 'https://images.unsplash.com/photo-1728932827680-6ff5c5e30f38', '15,000+', '欢迎自然爱好者', 'Users', 'bg-[#EEDC96] text-[#3d4a35]', 1, 70, 1);
+
+-- 保护区信息示例
+INSERT INTO `portal_reserve_info` (`type`, `title`, `content`, `icon`, `status`, `sort`, `tenant_id`) VALUES
+('hours', '开放时间', '每日 6:00 AM - 6:00 PM\n全年开放（恶劣天气除外）', 'Clock', 1, 100, 1),
+('location', '位置信息', '荒野保护区，生态保护中心\n123 Nature Way, Wilderness County', 'MapPin', 1, 90, 1),
+('contact', '联系方式', '电话: (555) 123-4567\n邮箱: info@wildernessreserve.org', 'Phone', 1, 80, 1),
+('about', '关于我们', '荒野国家级自然保护区致力于保护和维护我们地区独特的生物多样性。', 'Info', 1, 70, 1);

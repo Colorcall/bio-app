@@ -1,0 +1,101 @@
+# Summary Analysis Skill Definition
+# 通用数据概览分析：统计行列数、数值统计、分类分布
+
+name: summary_analysis
+version: "2.0"
+description: 通用数据概览分析：统计行列数、数值统计、分类分布
+category: analysis
+priority: 0
+
+# 支持的意图类型（作为fallback）
+supported_intents:
+  - unknown
+
+# 数据要求
+requirements:
+  min_rows: 0
+  requires_numeric: false
+
+prompts:
+  # 主分析模板
+  analysis_template: |
+    你是生物多样性监测数据分析专家。请对以下数据进行概览分析：
+
+    【数据摘要】
+    {data_summary}
+
+    【分析框架】
+    1. 数据规模统计（行数、列数、字段类型）
+    2. 数值列统计（总计、平均值、范围）
+    3. 分类列分布（唯一值数量、主要类别）
+    4. 数据质量评估（缺失值、异常值）
+
+    请生成清晰、专业的数据概览报告。
+
+  # 空数据响应
+  empty_data: |
+    查询结果为空，未找到符合条件的数据。请调整查询条件或确认数据源是否有数据。
+
+# Few-shot 示例
+few_shot_examples:
+  - name: 植物监测数据概览
+    input: "数据：500 条植物监测记录，包含样地、物种、数量等字段"
+    output: "数据概览：共返回 500 条记录，包含 8 个字段。监测记录涵盖 3 种生活型（乔木、灌木、草本），其中乔木记录占比最高（45%）。物种数量总计 2,350 株，平均每个样地 78 株。"
+    insights:
+      - "共返回 500 条记录"
+      - "包含 8 个字段"
+      - "乔木记录占比最高"
+
+  - name: 动物监测数据概览
+    input: "数据：200 条动物监测记录，包含兽类和鸟类"
+    output: "数据概览：共返回 200 条记录，包含 6 个字段。监测记录涵盖 2 类动物（兽类、鸟类），其中鸟类记录占比 60%。监测到物种共 35 种，其中国家一级保护物种 3 种。"
+    insights:
+      - "共返回 200 条记录"
+      - "鸟类记录占比 60%"
+      - "监测到 35 个物种"
+
+# 生物多样性领域知识
+biodiversity_knowledge:
+  data_quality_checks:
+    - name: 物种名称完整性
+      check: "species_name 字段缺失率 < 5%"
+      interpretation: "物种名称记录完整"
+
+    - name: 监测时间有效性
+      check: "monitor_date 在过去 5 年内"
+      interpretation: "监测数据时效性良好"
+
+    - name: 数量值合理性
+      check: "count > 0"
+      interpretation: "数量记录合理"
+
+  common_categories:
+    plants:
+      - life_form: "生活型（乔木/灌木/草本）"
+      - protection_level: "保护级别"
+      - growth_form: "生长型"
+    animals:
+      - category: "类别（兽类/鸟类/鱼类/爬行/两栖）"
+      - protection_level: "保护级别"
+      - endangered_level: "濒危等级"
+
+# 可视化提示
+visualization_hints:
+  default_chart_type: bar
+  show_distribution: true
+  highlight_top_categories: 5
+
+# 后续问题建议
+followup_questions:
+  - "各分类的对比如何？"
+  - "排名前 10 的记录是什么？"
+  - "数据有哪些趋势？"
+  - "数据质量如何？"
+
+# 输出格式配置
+output_config:
+  include_summary: true
+  include_insights: true
+  include_followups: true
+  confidence_threshold: 0.3
+  max_insights: 5

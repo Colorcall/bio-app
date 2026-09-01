@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebGIS Map Zoom Level Fix Guide</title>
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            line-height: 1.6;
+            margin: 0;
+            padding: 20px;
+            color: #333;
+        }
+        h1 {
+            color: #2c3e50;
+            border-bottom: 2px solid #eee;
+            padding-bottom: 10px;
+        }
+        h2 {
+            color: #3498db;
+            margin-top: 25px;
+        }
+        code {
+            background-color: #f8f8f8;
+            border: 1px solid #ddd;
+            border-radius: 3px;
+            font-family: 'Courier New', monospace;
+            padding: 2px 5px;
+            font-size: 0.9em;
+        }
+        pre {
+            background-color: #f8f8f8;
+            border: 1px solid #ddd;
+            border-radius: 3px;
+            padding: 10px;
+            overflow-x: auto;
+        }
+        .step {
+            margin-bottom: 30px;
+            padding-left: 20px;
+            border-left: 4px solid #3498db;
+        }
+        .important {
+            background-color: #ffe6e6;
+            border-left: 4px solid #e74c3c;
+            padding: 10px;
+            margin: 15px 0;
+        }
+        .note {
+            background-color: #e7f4ff;
+            border-left: 4px solid #3498db;
+            padding: 10px;
+            margin: 15px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>WebGIS Map Zoom Level Fix Implementation Guide</h1>
+    
+    <div class="important">
+        <strong>Problem:</strong> When applying default map settings, the basemap changes correctly but the zoom level doesn't apply properly.
+    </div>
+    
+    <h2>Root Cause</h2>
+    <p>The issue occurs because:</p>
+    <ol>
+        <li>When a basemap is changed, it can reset or interfere with view properties like zoom level</li>
+        <li>The order of operations matters - we need to change the basemap first, then set the zoom level with a delay</li>
+        <li>ArcGIS needs time to load the new basemap before zoom operations can be applied correctly</li>
+    </ol>
+    
+    <h2>Fix Implementation</h2>
+    
+    <div class="step">
+        <h3>Step 1: We've created a utility file</h3>
+        <p>The file <code>fixMapZoomLevels.js</code> contains the fix with proper operation sequencing.</p>
+    </div>
+    
+    <div class="step">
+        <h3>Step 2: Modify your map configuration handling</h3>
+        <p>Add the following code near your <code>handleApplyMapConfig</code> function:</p>
+        
+        <pre><code>// Import the fix utility
+import { applyMapConfigFixed } from './fixMapZoomLevels';
+
+// Modify handleApplyMapConfig to use the fixed implementation
+const handleApplyMapConfig = (config) => {
+  if (!mapReady.value || !mapView || !config) {
+    ElMessage.warning('地图尚未准备好或配置无效');
+    return;
+  }
+  
+  try {
+    // Use the fixed implementation that correctly handles sequencing
+    applyMapConfigFixed({
+      mapView, 
+      map, 
+      config, 
+      switchBasemap, 
+      currentBasemap,
+      namespace
+    }).then(() => {
+      console.log(`[${namespace}] Applied map configuration:`, config);
+      ElMessage.success('地图配置已应用');
+    }).catch(error => {
+      console.error(`[${namespace}] Failed to apply map configuration:`, error);
+      ElMessage.error('应用地图配置失败');
+    });
+  } catch (error) {
+    console.error(`[${namespace}] Unexpected error:`, error);
+    ElMessage.error('应用地图配置失败');
+  }
+};</code></pre>
+    </div>
+    
+    <div class="step">
+        <h3>Step 3: Alternative for Large Files</h3>
+        <p>If your map component file is already too large to edit directly, you can create a new wrapper function:</p>
+        
+        <pre><code>// Create a new file like mapConfigWrapper.js with:
+import { applyMapConfigFixed } from './fixMapZoomLevels';
+
+export function applyMapConfig(component, config) {
+  const { mapView, map, namespace, switchBasemap, currentBasemap } = component;
+  
+  return applyMapConfigFixed({
+    mapView, 
+    map, 
+    config, 
+    switchBasemap, 
+    currentBasemap,
+    namespace
+  });
+}
+
+// Then in your main component:
+import { applyMapConfig } from './mapConfigWrapper';
+
+// And modify loadDefaultMapSetting:
+if (mapSetting) {
+  applyMapConfig(this, mapSetting).then(() => {
+    ElMessage.success('已应用默认地图配置');
+  });
+}</code></pre>
+    </div>
+    
+    <div class="note">
+        <strong>Note:</strong> Our fix ensures proper sequencing by:
+        <ol>
+            <li>Changing the basemap first</li>
+            <li>Waiting for the basemap to load with a timeout</li>
+            <li>Setting the center and zoom level afterwards</li>
+            <li>Adding a verification step to ensure the zoom level was actually applied</li>
+            <li>Using multiple fallback mechanisms if the primary approach fails</li>
+        </ol>
+    </div>
+    
+    <h2>Testing the Fix</h2>
+    <p>After implementing this fix, you should test by:</p>
+    <ol>
+        <li>Loading the map view page and ensuring the default map settings are applied properly</li>
+        <li>Confirming both the basemap and zoom level match the default settings</li>
+        <li>Switching between different saved map configurations and verifying all settings are correctly applied</li>
+        <li>Testing across different tenants if using multi-tenancy</li>
+    </ol>
+
+    <div class="important">
+        <strong>Multi-tenancy Support:</strong> This fix preserves multi-tenancy by using the same tenant context and API calls as the original implementation.
+    </div>
+</body>
+</html>

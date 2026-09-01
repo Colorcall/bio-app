@@ -1,0 +1,17 @@
+the system uses multi-tenancy by default
+please add modify description to the readme.md in project folder
+after creating or modifying any functions, please test it
+mysql's username is root, password is 123456
+when start a new process of backend or frontend, please kill the previous process and start it in the root directory
+project structure, visit https://doc.iocoder.cn/project-intro/
+technology stack, visit https://doc.iocoder.cn/technology/
+create new module, visit https://doc.iocoder.cn/module-new/
+function permission, visit https://doc.iocoder.cn/resource-permission/
+data permission, visit https://doc.iocoder.cn/data-permission/
+saas tenant, visit https://doc.iocoder.cn/saas-tenant and https://doc.iocoder.cn/saas-tenant/dynamic/
+error and exception, visit https://doc.iocoder.cn/exception/
+excel import and export, visit https://doc.iocoder.cn/excel-import-and-export/   
+database doc, visit https://doc.iocoder.cn/db-doc/
+system log, visit https://doc.iocoder.cn/system-log/
+utility, visit https://doc.iocoder.cn/util/
+user-center, visit https://doc.iocoder.cn/user-center/

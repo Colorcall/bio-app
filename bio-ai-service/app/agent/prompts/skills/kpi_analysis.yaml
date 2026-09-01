@@ -1,0 +1,125 @@
+# KPI Analysis Skill Definition
+# KPI/指标分析：格式化关键指标，适用于单值或少量汇总数据
+
+name: kpi_analysis
+version: "2.0"
+description: KPI/指标分析：格式化关键指标，适用于单值或少量汇总数据
+category: analysis
+priority: 10
+
+# 支持的意图类型
+supported_intents:
+  - kpi
+
+# 数据要求
+requirements:
+  min_rows: 1
+  max_rows: 10
+  requires_numeric: false
+
+prompts:
+  # 主分析模板
+  analysis_template: |
+    你是生物多样性监测数据分析专家。请对以下关键指标（KPI）数据进行格式化分析：
+
+    【数据摘要】
+    {data_summary}
+
+    【分析框架】
+    1. 识别关键指标列（数值型优先）
+    2. 格式化指标值（适当的小数位、千分位）
+    3. 添加上下文标签（单位、类别）
+    4. 如有多个指标，计算合计/平均值
+    5. 生成简洁的 KPI 摘要
+
+    请生成清晰、专业的关键指标报告，适合在仪表盘卡片上展示。
+
+  # 空数据响应
+  empty_data: |
+    无数据。查询结果为空，无法显示关键指标。
+
+  # 多行 KPI 响应
+  multi_row_summary: |
+    KPI 概览：共{row_count}条指标记录，{primary_metric}合计为{total}。
+
+# Few-shot 示例
+few_shot_examples:
+  - name: 单指标 KPI
+    input: "数据：物种总数 1250 种"
+    output: "关键指标 — 物种总数：1,250 种"
+    insights:
+      - "物种总数：1,250 种"
+
+  - name: 多指标 KPI
+    input: "数据：2024 年监测记录 500 条，物种数量 150 种，样地数量 25 个"
+    output: "关键指标 — 监测记录：500.00 条，物种数量：150.00 种，样地数量：25.00 个"
+    insights:
+      - "监测记录：500.00 条"
+      - "物种数量：150.00 种"
+      - "样地数量：25.00 个"
+
+  - name: 汇总 KPI
+    input: "数据：各保护区物种数量，A 区 150，B 区 120，C 区 180"
+    output: "KPI 概览：3 条指标记录，物种数量合计：450.00"
+    insights:
+      - "物种数量合计：450.00"
+      - "A 区：150.00"
+      - "B 区：120.00"
+      - "C 区：180.00"
+
+# 生物多样性领域知识
+biodiversity_knowledge:
+  common_kpis:
+    - name: 物种总数
+      column_patterns: ["species_count", "species_total", "物种数量", "物种总数"]
+      unit: "种"
+      context: "反映区域生物多样性丰富程度"
+
+    - name: 监测记录数
+      column_patterns: ["record_count", "monitor_count", "记录数", "监测记录"]
+      unit: "条"
+      context: "反映监测工作覆盖范围"
+
+    - name: 样地数量
+      column_patterns: ["site_count", "quadrat_count", "样地数", "监测点"]
+      unit: "个"
+      context: "反映监测网络覆盖密度"
+
+    - name: 保护物种数
+      column_patterns: ["protected_count", "保护物种", "受保护物种"]
+      unit: "种"
+      context: "反映受保护物种的丰富程度"
+
+  kpi_formatting_rules:
+    - rule: "整数指标不显示小数"
+      example: "1250 种（不是 1,250.00 种）"
+
+    - rule: "百分比保留 1 位小数"
+      example: "85.5%"
+
+    - rule: "大数值使用千分位"
+      example: "1,250,000"
+
+# 可视化提示
+visualization_hints:
+  default_chart_type: kpi
+  show_as_card: true
+  show_trend_indicator: false
+  number_format: "currency"
+  show_compare_previous: false
+
+# 后续问题建议
+followup_questions:
+  - "这些指标相比上期有什么变化？"
+  - "影响这些指标的主要因素是什么？"
+  - "各指标的完成进度如何？"
+  - "下一步应该关注哪些指标？"
+
+# 输出格式配置
+output_config:
+  include_summary: true
+  include_insights: true
+  include_followups: true
+  confidence_threshold: 0.7
+  max_insights: 5
+  show_primary_metric_first: true

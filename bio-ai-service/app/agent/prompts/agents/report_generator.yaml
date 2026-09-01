@@ -1,0 +1,73 @@
+# 报告生成虚拟智能体
+# 按章节调用多个技能生成完整报告
+
+name: report_generator
+version: "1.0"
+description: 报告生成虚拟智能体：按顺序调用多个技能生成完整生物多样性监测报告
+type: orchestrator
+orchestration_mode: sequential
+
+# 技能调用序列
+skill_chain:
+  - step: 1
+    skill: summary_analysis
+    output_as: executive_summary
+    options:
+      focus: key_findings
+
+  - step: 2
+    skill: distribution_analysis
+    output_as: distribution_analysis
+    options:
+      show_top_n: 5
+
+  - step: 3
+    skill: ranking_analysis
+    output_as: ranking_analysis
+    options:
+      top_n: 10
+
+  - step: 4
+    skill: summary_analysis
+    output_as: recommendations
+    options:
+      focus: recommendations
+
+# 报告组装模板
+assembly_template: |
+  # 生物多样性监测报告
+
+  ## 执行摘要
+  {executive_summary}
+
+  ## 分布格局
+  {distribution_analysis}
+
+  ## 优先级排名
+  {ranking_analysis}
+
+  ## 保护建议
+  {recommendations}
+
+  ---
+  报告由 AI 生成 | 生物多样性监测系统
+
+# 质量检查规则
+quality_checks:
+  - check: data_completeness
+    threshold: 0.8
+    description: 数据完整性检查
+
+  - check: insight_count
+    min: 3
+    description: 至少生成 3 条洞察
+
+# 输出配置
+output_config:
+  default_title: "生物多样性监测报告"
+  default_format: "markdown"
+  include_charts: true
+  export_formats:
+    - markdown
+    - html
+    - pdf

@@ -1,0 +1,158 @@
+version: '3.8'
+
+# Phase 7: Docker Compose with Profiles (dev/prod)
+# Usage:
+#   Development: docker compose --profile dev up -d
+#   Production:  docker compose --profile prod up -d
+#   Default:     docker compose up -d (runs bio-ai + qdrant)
+
+x-common-env: &common-env
+  OAUTH_REDIS_URL: ${OAUTH_REDIS_URL:-redis://host.docker.internal:6379/0}
+  JAVA_API_BASE: ${JAVA_API_BASE:-http://host.docker.internal:48080}
+  QDRANT_HOST: ${QDRANT_HOST:-qdrant}
+  QDRANT_PORT: ${QDRANT_PORT:-6333}
+  BIO_AI_DB_URL: ${BIO_AI_DB_URL:-mysql+pymysql://root:145780@host.docker.internal:3306/ruoyi_vue_pro?charset=utf8mb4}
+  DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
+  QWEN_API_KEY: ${QWEN_API_KEY}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-zh-v1.5}
+  # Wiki Module
+  WIKI_ENABLED: ${WIKI_ENABLED:-true}
+  WIKI_AUTO_INGEST_ON_DOCUMENT_PROCESS: ${WIKI_AUTO_INGEST_ON_DOCUMENT_PROCESS:-false}
+  WIKI_AUTO_INGEST_ANALYSIS_RESULTS: ${WIKI_AUTO_INGEST_ANALYSIS_RESULTS:-true}
+  WIKI_ENRICH_ANALYSIS: ${WIKI_ENRICH_ANALYSIS:-true}
+  WIKI_ENRICH_REPORTS: ${WIKI_ENRICH_REPORTS:-true}
+
+services:
+  # ========== Core Service ==========
+  bio-ai:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bio-ai-service
+    ports:
+      - "${BIO_AI_PORT:-8000}:8000"
+    environment:
+      <<: *common-env
+      DEBUG: ${DEBUG:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      STARTUP_CHECK: ${STARTUP_CHECK:-true}
+    depends_on:
+      - qdrant
+    volumes:
+      - ./uploads:/app/uploads
+      - ./logs:/app/logs
+    networks:
+      - bio-ai-network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8000/ai-api/v1/health/live').raise_for_status()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # ========== Vector Database ==========
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: bio-ai-qdrant
+    ports:
+      - "${QDRANT_EXTERNAL_PORT:-6333}:6333"
+      - "${QDRANT_GRPC_PORT:-6334}:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - bio-ai-network
+    restart: unless-stopped
+
+  # ========== Development Profile ==========
+  # Includes additional services for local development
+  
+  # Dev Redis (if not using shared Java Redis)
+  redis-dev:
+    image: redis:7-alpine
+    container_name: bio-ai-redis-dev
+    profiles: ["dev"]
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_dev_data:/data
+    networks:
+      - bio-ai-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # Dev MySQL (if not using shared Java MySQL)
+  mysql-dev:
+    image: mysql:8.0
+    container_name: bio-ai-mysql-dev
+    profiles: ["dev"]
+    ports:
+      - "3307:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: 123456
+      MYSQL_DATABASE: ruoyi-vue-pro
+    volumes:
+      - mysql_dev_data:/var/lib/mysql
+    networks:
+      - bio-ai-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p123456"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ========== Production Profile ==========
+  # Production-optimized settings
+  
+  bio-ai-prod:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bio-ai-service-prod
+    profiles: ["prod"]
+    ports:
+      - "${BIO_AI_PORT:-8000}:8000"
+    environment:
+      <<: *common-env
+      DEBUG: "false"
+      LOG_LEVEL: "WARNING"
+      STARTUP_CHECK: "true"
+      # Production uses external Redis/MySQL
+      OAUTH_REDIS_URL: ${OAUTH_REDIS_URL}
+      BIO_AI_DB_URL: ${BIO_AI_DB_URL}
+    depends_on:
+      - qdrant
+    volumes:
+      - ./uploads:/app/uploads
+      - ./logs:/app/logs
+    networks:
+      - bio-ai-network
+    restart: always
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+        reservations:
+          memory: 2G
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8000/ai-api/v1/health/ready').raise_for_status()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+networks:
+  bio-ai-network:
+    driver: bridge
+
+volumes:
+  qdrant_data:
+  redis_dev_data:
+  mysql_dev_data:

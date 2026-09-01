@@ -1,0 +1,110 @@
+# Comparison Analysis Skill Definition
+# 分组对比分析：比较不同类别/分组在数值指标上的差异
+
+name: comparison_analysis
+version: "2.0"
+description: 分组对比分析：比较不同类别/分组在数值指标上的差异
+category: analysis
+priority: 10
+
+# 支持的意图类型
+supported_intents:
+  - comparison
+
+# 数据要求
+requirements:
+  min_rows: 2
+  requires_numeric: true
+  requires_categorical: true
+
+prompts:
+  # 主分析模板
+  analysis_template: |
+    你是生物多样性监测数据分析专家。请对以下数据进行分组对比分析：
+
+    【数据摘要】
+    {data_summary}
+
+    【分析框架】
+    1. 识别分组列和数值指标列
+    2. 计算各组聚合值（总计、平均）
+    3. 找出最高/最低分组
+    4. 计算组间差异和比率
+    5. 识别高于/低于平均水平的分组
+
+    请生成清晰、可操作的对比分析报告。
+
+  # 分组不足时的响应
+  insufficient_groups: |
+    {column} 只有一个分组，无法进行对比分析。至少需要 2 个分组才能进行对比。
+
+  # 无结果时的响应
+  no_result: |
+    未找到合适的分类列和数值列用于对比分析。需要至少一个分类列和一个数值列。
+
+# Few-shot 示例
+few_shot_examples:
+  - name: 植物生活型对比
+    input: "数据：按生活型分组的植物监测记录，包含乔木、灌木、草本"
+    output: "对比分析：按生活型分组，乔木的监测记录数最高（450 条），草本最低（150 条）。乔木与草本之比为 3:1。高于平均值的分组：乔木、灌木。"
+    insights:
+      - "共 3 个分组（按生活型）"
+      - "最高：乔木（450 条）"
+      - "最低：草本（150 条）"
+      - "最高与最低之比为 3.0 倍"
+
+  - name: 动物类别对比
+    input: "数据：按类别分组的动物监测记录，包含兽类、鸟类、鱼类"
+    output: "对比分析：按类别分组，鸟类的监测记录数最高（320 条），鱼类最低（80 条）。鸟类与鱼类之比为 4:1。高于平均值的分组：鸟类、兽类。"
+    insights:
+      - "共 3 个分组（按类别）"
+      - "最高：鸟类（320 条）"
+      - "最低：鱼类（80 条）"
+      - "最高与最低之比为 4.0 倍"
+
+# 生物多样性领域知识
+biodiversity_knowledge:
+  comparison_frameworks:
+    - name: 生活型对比
+      columns: ["life_form", "生活型"]
+      metrics: ["count", "total_individuals", "species_count"]
+
+    - name: 保护级别对比
+      columns: ["protection_level", "保护级别"]
+      metrics: ["species_count", "total_individuals"]
+
+    - name: 区域对比
+      columns: ["area", "region", "保护区"]
+      metrics: ["species_count", "record_count"]
+
+  interpretation_guides:
+    - condition: "比率 > 3"
+      interpretation: "存在明显优势组"
+      action: "建议分析优势组成功的原因"
+
+    - condition: "比率 < 1.5"
+      interpretation: "各组相对均衡"
+      action: "生态系统可能处于稳定状态"
+
+# 可视化提示
+visualization_hints:
+  default_chart_type: bar
+  show_total: true
+  show_average_line: true
+  highlight_extremes: true
+  sort_order: desc
+
+# 后续问题建议
+followup_questions:
+  - "各组的占比是多少？"
+  - "最高组为什么表现最好？"
+  - "最低组需要采取什么措施？"
+  - "各组的变化趋势如何？"
+
+# 输出格式配置
+output_config:
+  include_summary: true
+  include_insights: true
+  include_followups: true
+  confidence_threshold: 0.5
+  max_insights: 6

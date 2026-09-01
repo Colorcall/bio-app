@@ -1,0 +1,72 @@
+--- #################### 外部监测数据源配置 ####################
+
+spring:
+  datasource:
+    dynamic:
+      datasource:
+        # 外部水质监测数据源
+        external-water-quality:
+          url: jdbc:mysql://sjgjzrbhq.meotter.net:3306/water_monitoring?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true&nullCatalogMeansCurrent=true
+          username: ${EXTERNAL_DB_USERNAME:monitor_user}
+          password: ${EXTERNAL_DB_PASSWORD:monitor_pass}
+          driver-class-name: com.mysql.cj.jdbc.Driver
+          druid:
+            initial-size: 1
+            min-idle: 1
+            max-active: 5
+            max-wait: 60000
+            time-between-eviction-runs-millis: 60000
+            min-evictable-idle-time-millis: 300000
+            validation-query: SELECT 1
+            test-while-idle: true
+            test-on-borrow: false
+            test-on-return: false
+
+# 外部数据同步配置
+external:
+  monitor:
+    # 数据同步开关
+    sync:
+      enabled: ${EXTERNAL_SYNC_ENABLED:true}
+      # 同步间隔（分钟）
+      interval: ${EXTERNAL_SYNC_INTERVAL:30}
+      # 批量同步大小
+      batch-size: ${EXTERNAL_SYNC_BATCH_SIZE:100}
+    # 水质监测配置
+    water-quality:
+      # 外部数据表名
+      table-name: ${EXTERNAL_WATER_QUALITY_TABLE:water_quality_data}
+      # 字段映射配置
+      field-mapping:
+        # 时间字段
+        record_date: "monitoring_time"
+        # 水质指标字段映射
+        battery_voltage_v: "battery_voltage"
+        total_dissolved_solids_gl: "tds"
+        cod_mg_l: "cod"
+        water_temperature_c: "temperature"
+        dissolved_oxygen_mg_l: "dissolved_oxygen"
+        turbidity_ntu: "turbidity"
+        conductivity_ms_cm: "conductivity"
+        chlorophyll_ug_l: "chlorophyll"
+        cyanobacteria_ug_l: "cyanobacteria"
+        ph: "ph_value"
+        ammonium_ion_mg_l: "ammonium"
+        ammonia_nitrogen_mg_l: "ammonia_nitrogen"
+        salinity_ppt: "salinity"
+        suspended_solids_mg_l: "suspended_solids"
+        transparency_cm: "transparency"
+    # 水文监测配置
+    hydrology:
+      # 外部数据表名
+      table-name: ${EXTERNAL_HYDROLOGY_TABLE:hydrology_data}
+      # 字段映射配置
+      field-mapping:
+        # 时间字段
+        record_date: "monitoring_time"
+        # 水文指标字段映射
+        battery_voltage_v: "battery_voltage"
+        cumulative_flow_m3: "cumulative_flow"
+        average_velocity_ms: "avg_velocity"
+        average_flow_m3s: "avg_flow"
+        water_depth_m: "water_depth"

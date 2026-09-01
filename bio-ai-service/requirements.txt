@@ -1,0 +1,84 @@
+# Bio AI Service - Python Dependencies
+# AUTO-GENERATED fallback from pyproject.toml — edit pyproject.toml instead
+# To regenerate: pip-compile pyproject.toml -o requirements.txt
+# Phase A: Dependency modernization (2026-02-09)
+
+# Web框架
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.18
+sse-starlette>=2.1.0
+
+# LLM SDK (OpenAI-compatible API, used by model_gateway.py and embedder.py)
+openai>=1.50.0
+
+# 向量数据库
+qdrant-client>=1.12.0
+
+# 文档处理
+unstructured[all-docs]>=0.16.0
+pypdf>=5.0.0
+python-docx>=1.1.0
+openpyxl>=3.1.2
+
+# 嵌入模型
+torch==2.9.1+cpu
+sentence-transformers>=3.0.0
+
+# 中文分词 (Schema Linking + BM25)
+jieba>=0.42.1
+
+# BM25 sparse retrieval (Phase C: Hybrid Search)
+rank-bm25>=0.2.2
+
+# Redis (OAuth2 Token验证)
+redis>=5.2.0
+
+# 数据库
+sqlalchemy>=2.0.36
+pymysql>=1.1.0
+psycopg2-binary>=2.9.9  # PostgreSQL支持
+alembic>=1.13.0  # Phase 1.6: Database migrations
+
+# HTTP客户端
+httpx>=0.28.0
+tenacity>=9.0.0
+
+# Web scraping (Wiki web URL ingestion)
+beautifulsoup4>=4.12.0
+
+# 配置管理
+python-dotenv>=1.0.0
+pydantic>=2.9.0
+pydantic-settings>=2.6.0
+
+# 报告生成
+jinja2>=3.1.4
+weasyprint>=62.0
+
+# 日志
+python-json-logger>=2.0.7
+
+# 监控
+prometheus-client>=0.21.0
+
+# 测试
+pytest>=8.3.0
+pytest-asyncio>=0.24.0
+
+# SQL AST 处理 (权限注入)
+sqlglot>=20.0.0
+
+# 加密 (Phase 4.7: API key encryption at rest)
+cryptography>=42.0.0
+
+# OpenTelemetry (Phase 4.8)
+opentelemetry-api>=1.25.0
+opentelemetry-sdk>=1.25.0
+opentelemetry-instrumentation-fastapi>=0.46b0
+opentelemetry-instrumentation-httpx>=0.46b0
+opentelemetry-instrumentation-sqlalchemy>=0.46b0
+opentelemetry-exporter-otlp-proto-grpc>=1.25.0
+
+# 工具
+python-dateutil>=2.9.0

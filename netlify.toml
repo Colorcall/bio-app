@@ -1,0 +1,16 @@
+[build]
+  base = "yudao-ui/yudao-ui-admin-vue3"
+  publish = "dist-prod"
+  command = "pnpm build:prod"
+
+[build.environment]
+  NODE_VERSION = "16"
+  NPM_FLAGS = "--version"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[dev]
+  framework = "vite"

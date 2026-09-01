@@ -1,0 +1,114 @@
+# Ranking Analysis Skill Definition
+# 排名分析：按数值列排序，高亮 Top-N 和 Bottom-N
+
+name: ranking_analysis
+version: "2.0"
+description: 排名分析：按数值列排序，高亮 Top-N 和 Bottom-N
+category: analysis
+priority: 10
+
+# 支持的意图类型
+supported_intents:
+  - ranking
+
+# 数据要求
+requirements:
+  min_rows: 2
+  requires_numeric: true
+
+prompts:
+  # 主分析模板
+  analysis_template: |
+    你是生物多样性监测数据分析专家。请对以下数据进行排名分析：
+
+    【数据摘要】
+    {data_summary}
+
+    【分析框架】
+    1. 识别标签列（名称/类别）和数值列
+    2. 按数值降序排序
+    3. 高亮 Top-N（前 5 名）
+    4. 计算累计占比（前 3 名合计）
+    5. 识别末位项目
+
+    请生成清晰的排名报告，突出表现最好和最差的项目。
+
+  # 数据不足时的响应
+  insufficient_data: |
+    有效数据点不足，无法进行排名。至少需要 2 个有效数值。
+
+  # 无结果时的响应
+  no_result: |
+    未找到数值列用于排名。需要至少一个数值列。
+
+# Few-shot 示例
+few_shot_examples:
+  - name: 物种丰富度排名
+    input: "数据：各保护区的物种数量，A 保护区 150 种，B 保护区 120 种，C 保护区 180 种"
+    output: "排名分析：C 保护区以 180 种排名第一，共 3 项参与排名。第 1 名：C 保护区（180 种，占 40.0%）；第 2 名：A 保护区（150 种，占 33.3%）；第 3 名：B 保护区（120 种，占 26.7%）。前 3 名合计占比 100%。"
+    insights:
+      - "共 3 项参与排名（按物种数量降序）"
+      - "第 1 名：C 保护区（180 种）"
+      - "第 2 名：A 保护区（150 种）"
+      - "第 3 名：B 保护区（120 种）"
+      - "前 3 名合计占比 100%"
+
+  - name: 监测记录排名
+    input: "数据：各监测员的记录数量，张三 250 条，李四 180 条，王五 200 条，赵六 150 条"
+    output: "排名分析：张三以 250 条记录排名第一，共 4 项参与排名。第 1 名：张三（250 条，占 32.1%）；第 2 名：王五（200 条，占 25.6%）；第 3 名：李四（180 条，占 23.1%）。末位：赵六（150 条）。"
+    insights:
+      - "共 4 项参与排名"
+      - "第 1 名：张三（250 条）"
+      - "第 2 名：王五（200 条）"
+      - "第 3 名：李四（180 条）"
+      - "前 3 名合计占比 80.8%"
+      - "末位：赵六（150 条）"
+
+# 生物多样性领域知识
+biodiversity_knowledge:
+  ranking_contexts:
+    - name: 物种丰富度排名
+      label_columns: ["area", "region", "保护区", "样地"]
+      value_columns: ["species_count", "total_individuals", "record_count"]
+      interpretation: "反映生物多样性热点区域"
+
+    - name: 保护优先级排名
+      label_columns: ["species_name", "species"]
+      value_columns: ["threat_level", "population_decline"]
+      interpretation: "数值越高表示保护需求越紧迫"
+
+  concentration_interpretation:
+    - condition: "前 3 名占比 > 70%"
+      interpretation: "排名集中，少数项目占主导"
+      action: "关注头部项目，同时防止尾部项目恶化"
+
+    - condition: "排名差距 < 10%"
+      interpretation: "排名竞争胶着，差距不大"
+      action: "小幅改进即可改变排名"
+
+# 可视化提示
+visualization_hints:
+  default_chart_type: bar
+  orientation: horizontal
+  sort_order: desc
+  show_rank_labels: true
+  highlight_top_n: 3
+  highlight_bottom_n: 1
+  color_scheme: "gradient"
+
+# 后续问题建议
+followup_questions:
+  - "排名变化的趋势如何？"
+  - "排名末尾的项目有什么共同特征？"
+  - "如何提升排名靠后的项目？"
+  - "影响排名的关键因素是什么？"
+
+# 输出格式配置
+output_config:
+  include_summary: true
+  include_insights: true
+  include_followups: true
+  confidence_threshold: 0.5
+  max_insights: 10
+  show_top_n: 5
+  show_bottom_n: 1

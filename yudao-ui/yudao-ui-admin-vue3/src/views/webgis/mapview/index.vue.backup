@@ -1,0 +1,947 @@
+<template>
+  <div class="app-container">
+    <!-- Main Map View -->
+    <div ref="mapViewRef" id="mapViewDiv" class="map-view"></div>
+
+
+    <!-- Top-Left Control Panel -->
+    <div class="map-controls top-left-controls">
+      <el-button-group class="control-group zoom-controls" direction="horizontal">
+        <el-tooltip content="放大" placement="bottom">
+          <el-button :icon="ZoomIn" @click="zoomIn" type="primary" circle />
+        </el-tooltip>
+        <el-tooltip content="缩小" placement="bottom">
+          <el-button :icon="ZoomOut" @click="zoomOut" type="primary" circle />
+        </el-tooltip>
+        <el-tooltip content="回到全图" placement="bottom">
+          <el-button :icon="House" @click="homeExtent" type="primary" circle />
+        </el-tooltip>
+      </el-button-group>
+      <el-button-group class="control-group measure-controls" direction="horizontal">
+        <el-tooltip content="距离测量" placement="bottom">
+          <el-button @click="startMeasureDistance" type="primary" circle>
+            <el-icon><ScaleToOriginal /></el-icon>
+          </el-button>
+        </el-tooltip>
+        <el-tooltip content="面积测量" placement="bottom">
+          <el-button @click="startMeasureArea" type="primary" circle>
+            <el-icon><FullScreen /></el-icon>
+          </el-button>
+        </el-tooltip>
+      </el-button-group>
+      <el-tooltip content="打印地图" placement="bottom">
+        <el-button class="control-button" :icon="Printer" @click="printMap" type="primary" circle />
+      </el-tooltip>
+    </div>
+
+    <!-- Side Panel Toggle -->
+    <div class="map-controls top-right">
+      <el-tooltip content="地图设置" placement="left">
+        <el-button :icon="Setting" @click="sidePanelOpen = true" type="primary" circle />
+      </el-tooltip>
+    </div>
+
+    <!-- Side Drawer for Layers & Basemaps -->
+    <el-drawer v-model="sidePanelOpen" title="地图设置" size="360px" direction="rtl" :with-header="true">
+      <el-collapse v-model="activeCollapses">
+        <el-collapse-item title="图层控制" name="layers">
+          <div class="layer-list">
+            <div v-for="layer in layers" :key="layer.id" class="layer-item">
+              <div class="layer-item-name">
+                <el-checkbox v-model="layer.visible" @change="() => toggleLayerVisibility(layer)">
+                  {{ layer.name }}
+                </el-checkbox>
+              </div>
+              <div class="layer-item-actions">
+                <el-button @click="showLayerSettings(layer)" type="primary" size="small" :icon="Setting" circle />
+              </div>
+            </div>
+          </div>
+          <div v-if="layers.length === 0" class="no-layers-message">
+            暂无图层
+          </div>
+        </el-collapse-item>
+
+        <el-collapse-item title="底图选择" name="basemaps">
+          <div class="basemap-list">
+            <div v-for="basemap in basemapOptions" :key="basemap.type" class="basemap-item" :class="{active: currentBasemap===basemap.type}" @click="switchBasemap(basemap.type)">
+              <img :src="basemap.thumbnail" :alt="basemap.label" />
+              <div class="basemap-label">{{ basemap.label }}</div>
+            </div>
+          </div>
+        </el-collapse-item>
+      </el-collapse>
+    </el-drawer>
+
+    <!-- Layer Settings Dialog -->
+    <el-dialog v-model="layerSettingsVisible" title="图层设置" width="400px">
+      <el-form :model="layerSettingsForm" label-position="top">
+        <el-form-item label="图层名称">
+          <el-input v-model="layerSettingsForm.name" disabled />
+        </el-form-item>
+        <el-form-item label="图层类型">
+          <el-input v-model="layerSettingsForm.type" disabled />
+        </el-form-item>
+        <el-form-item label="透明度">
+          <el-slider v-model="layerSettingsForm.opacity" :min="0" :max="1" :step="0.1" show-stops />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="layerSettingsVisible = false">取消</el-button>
+        <el-button type="primary" @click="applyLayerSettings">应用</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted, reactive, onBeforeUnmount, defineExpose, withDefaults } from 'vue';
+import { ZoomIn, ZoomOut, Printer, Setting, House, FullScreen, ScaleToOriginal } from '@element-plus/icons-vue';
+import { ElMessage } from 'element-plus';
+import { getLayerList } from '@/api/webgis/layer';
+
+interface BasemapOption {
+  type: string;
+  label: string;
+  thumbnail: string;
+}
+
+// Create proper type compatibility
+interface MapLayer {
+  id: number; // Keep as number to match LayerVO
+  name: string;
+  type: string;
+  config?: string;
+  createTime?: Date;
+  updateTime?: Date;
+  visible?: boolean;
+  opacity?: number; // Must be a number value
+  [key: string]: any; // Allow for additional properties
+}
+
+interface LayerSettings {
+  name: string;
+  type: string;
+  opacity: number;
+}
+
+declare global {
+  interface Window {
+    // ArcGIS related globals
+    dojoConfig?: any;
+    require?: any;
+    esriModules?: {
+      Map: any;
+      MapView: any;
+      FeatureLayer: any;
+      TileLayer: any;
+      ImageryLayer: any;
+      DistanceMeasurement2D: any;
+      AreaMeasurement2D: any;
+      GraphicsLayer: any;
+      Graphic: any;
+      Basemap: any;
+      Home: any;
+      Expand: any;
+      BasemapGallery: any;
+      Legend: any;
+      ScaleBar: any;
+      MapImageLayer?: any;
+      WMSLayer?: any;
+      WebTileLayer?: any;
+      TileInfo?: any;
+    };
+    [key: string]: any; // Allow for dynamic properties (for callbacks)
+  }
+}
+
+// Define component props with defaults
+const props = withDefaults(defineProps<{
+  initialZoom?: number;
+  initialCenter?: [number, number];
+  initialBasemap?: string;
+}>(), {
+  initialZoom: 4,
+  initialCenter: () => [104.072, 30.663], // Default center (Chengdu)
+  initialBasemap: 'osm'
+});
+
+const namespace = 'webgis';
+
+const mapViewRef = ref<HTMLElement | null>(null);
+const activeCollapses = ref<string[]>(['layers', 'basemaps']);
+const errorOccurred = ref<boolean>(false);
+const layers = ref<MapLayer[]>([]);
+const currentLayer = ref<MapLayer | null>(null);
+const layerSettingsVisible = ref(false);
+const isMeasuringDistance = ref(false);
+const isMeasuringArea = ref(false);
+const loading = ref(true);
+const loadingProgress = ref(0);
+const loadingMessage = ref('正在加载地图组件...');
+const layerSettingsForm = reactive<LayerSettings>({
+  name: '',
+  type: '',
+  opacity: 1 // This is already a number
+});
+
+// Default coordinates for map center (China by default)
+const defaultMapCenter = ref([104.072, 30.663]); // Chengdu coordinates
+
+// For ArcGIS basemap options
+const currentBasemap = ref(props.initialBasemap || 'osm');
+const basemapOptions = ref<BasemapOption[]>([
+  {
+    type: 'osm',
+    label: 'OpenStreetMap',
+    thumbnail: 'https://js.arcgis.com/4.25/esri/images/basemap/osm.jpg'
+  },
+  {
+    type: 'streets',
+    label: '街道地图',
+    thumbnail: 'https://js.arcgis.com/4.25/esri/images/basemap/streets.jpg'
+  },
+  {
+    type: 'satellite',
+    label: '卫星影像',
+    thumbnail: 'https://js.arcgis.com/4.25/esri/images/basemap/satellite.jpg'
+  },
+  {
+    type: 'hybrid',
+    label: '混合地图',
+    thumbnail: 'https://js.arcgis.com/4.25/esri/images/basemap/hybrid.jpg'
+  },
+  {
+    type: 'topo',
+    label: '地形图',
+    thumbnail: 'https://js.arcgis.com/4.25/esri/images/basemap/topo.jpg'
+  }
+]);
+const defaultMapCenter = ref([104.072, 30.663]); // Chengdu coordinates
+
+const sidePanelOpen = ref(false);
+
+let map: any = null;
+let mapView: any = null;
+let activeWidget: any = null;
+let distanceMeasurement: any = null;
+let areaMeasurement: any = null;
+const layerInstanceMap = new Map<string, any>(); // Key is layer id as string
+
+// Lifecycle status tracking
+const mapInitialized = ref(false);
+const cssLoaded = ref(false);
+const apiLoaded = ref(false);
+
+const zoomIn = () => {
+  if (mapView) {
+    const currentZoom = mapView.zoom || 1;
+    mapView.zoom = currentZoom + 1;
+  }
+};
+
+const zoomOut = () => {
+  if (mapView) {
+    const currentZoom = mapView.zoom || 4;
+    mapView.zoom = currentZoom - 1;
+  }
+};
+
+const homeExtent = () => {
+  if (mapView) {
+    mapView.goTo({
+      center: defaultMapCenter.value, // Use the default center from ref
+      zoom: 4
+    });
+  }
+};
+
+const startMeasureDistance = () => {
+  if (!mapView || !window.esriModules) return;
+  
+  // Remove any active widget first
+  if (activeWidget) {
+    mapView.ui.remove(activeWidget);
+    activeWidget = null;
+  }
+  
+  // Create distance measurement widget if not exists
+  if (!distanceMeasurement && window.esriModules.DistanceMeasurement2D) {
+    distanceMeasurement = new window.esriModules.DistanceMeasurement2D({
+      view: mapView
+    });
+  }
+  
+  if (distanceMeasurement) {
+    // Add to UI and activate
+    mapView.ui.add(distanceMeasurement, 'top-right');
+    distanceMeasurement.viewModel.start();
+    activeWidget = distanceMeasurement;
+  
+    // Update state
+    isMeasuringDistance.value = true;
+    isMeasuringArea.value = false;
+  }
+};
+
+const startMeasureArea = () => {
+  if (!mapView || !window.esriModules) return;
+  
+  // Remove any active widget first
+  if (activeWidget) {
+    mapView.ui.remove(activeWidget);
+    activeWidget = null;
+  }
+  
+  // Create area measurement widget if not exists
+  if (!areaMeasurement && window.esriModules.AreaMeasurement2D) {
+    areaMeasurement = new window.esriModules.AreaMeasurement2D({
+      view: mapView
+    });
+  }
+  
+  if (areaMeasurement) {
+    // Add to UI and activate
+    mapView.ui.add(areaMeasurement, 'top-right');
+    areaMeasurement.viewModel.start();
+    activeWidget = areaMeasurement;
+  
+    // Update state
+    isMeasuringDistance.value = false;
+    isMeasuringArea.value = true;
+  }
+};
+
+const printMap = () => {
+  if (!mapView) return;
+  
+  // Convert the map view to image data URL
+  mapView.takeScreenshot({ format: 'png' }).then((screenshot: any) => {
+    // Create a downloadable link
+    const link = document.createElement('a');
+    link.download = 'map-' + new Date().getTime() + '.png';
+    link.href = screenshot.dataUrl;
+    link.click();
+  }).catch((error: Error) => {
+    console.error(`[${namespace}] Error taking screenshot:`, error);
+    ElMessage.error(`[${namespace}] 截图失败: ` + error.message);
+  });
+};
+
+const loadLayers = async () => {
+  try {
+    if (!mapView) {
+      console.warn(`[${namespace}] Map view not ready, loading layers delayed`);
+      return;
+    }
+
+    console.log(`[${namespace}] Loading layers from API...`);
+    let res;
+    try {
+      res = await getLayerList();
+      console.log(`[${namespace}] Layer API response:`, res);
+    } catch (apiError) {
+      console.error(`[${namespace}] API error when loading layers:`, apiError);
+      ElMessage.warning(`加载图层列表遇到问题，将使用演示数据`);
+      addDemoLayer();
+      return;
+    }
+    
+    // Handle different response structures
+    let layerData: any[] = [];
+    if (res && typeof res === 'object') {
+      if ('data' in res) {
+        if (Array.isArray(res.data)) {
+          // Structure: { data: [...layers] }
+          layerData = res.data;
+        } else if (res.data && typeof res.data === 'object' && 'list' in res.data && Array.isArray(res.data.list)) {
+          // Structure: { data: { list: [...layers] } }
+          layerData = res.data.list;
+        }
+      } else if ('list' in res && Array.isArray(res.list)) {
+        // Structure: { list: [...layers] }
+        layerData = res.list;
+      } else if (Array.isArray(res)) {
+        // Structure: [...layers]
+        layerData = res;
+      }
+    }
+    
+    if (layerData.length > 0) {
+      console.log(`[${namespace}] Found ${layerData.length} layers in response`);
+      
+      // Transform layer data to ensure consistent structure
+      layers.value = layerData.map((layer: any) => ({
+        ...layer,
+        id: Number(layer.id || 0),
+        name: String(layer.name || 'Unnamed Layer'),
+        type: String(layer.type || 'FeatureLayer'),
+        visible: layer.visible ?? true,
+        opacity: Number(layer.opacity || 1),
+        url: layer.url || ''
+      }));
+
+      console.log(`[${namespace}] Layers processed:`, layers.value);
+      
+      // Add visible layers to map
+      layers.value.forEach((layer) => {
+        if (layer.visible) {
+          console.log(`[${namespace}] Adding visible layer to map:`, layer.name);
+          addLayerToMap(layer);
+        }
+      });
+    } else {
+      console.warn(`[${namespace}] No layers found in API response, adding demo layer`);
+      addDemoLayer();
+    }
+  } catch (error) {
+    console.error(`[${namespace}] Error loading layers:`, error);
+    ElMessage.error(`加载图层失败`);
+    addDemoLayer();
+  }
+};
+
+const addLayerToMap = (layer: MapLayer) => {
+  if (!map || !window.esriModules) {
+    console.warn(`[${namespace}] Map or ESRI modules not ready`);
+    return;
+  }
+  
+  // Create different layer instances based on layer type
+  let layerInstance = null;
+  
+  // Ensure opacity is a number - use a more robust conversion
+  const opacity = typeof layer.opacity === 'number' ? 
+    layer.opacity : 
+    (layer.opacity !== undefined && layer.opacity !== null ? Number(layer.opacity) : 1);
+  
+  try {
+    // Extract standard module types we know exist
+    const { 
+      FeatureLayer, 
+      TileLayer, 
+      ImageryLayer 
+    } = window.esriModules;
+    
+    // Optional modules - check if they exist before using
+    const MapImageLayer = window.esriModules.MapImageLayer || null;
+    const WMSLayer = window.esriModules.WMSLayer || null;
+    const WebTileLayer = window.esriModules.WebTileLayer || null;
+    
+    console.log(`[${namespace}] Available layer types:`, {
+      FeatureLayer: !!FeatureLayer, 
+      TileLayer: !!TileLayer, 
+      ImageryLayer: !!ImageryLayer,
+      MapImageLayer: !!MapImageLayer,
+      WMSLayer: !!WMSLayer,
+      WebTileLayer: !!WebTileLayer
+    });
+    
+    // Parse layer configuration - handle potential JSON parse errors
+    let config: Record<string, any> = {};
+    try {
+      if (layer.config && typeof layer.config === 'string') {
+        config = JSON.parse(layer.config);
+      } else if (layer.config && typeof layer.config === 'object') {
+        config = layer.config; // Already an object
+      }
+    } catch (e) {
+      console.warn(`[${namespace}] Failed to parse config for layer ${layer.name}:`, e);
+    }
+    
+    // Determine layer URL from layer.url or config.url
+    const layerUrl = layer.url || config.url || '';
+    if (!layerUrl) {
+      console.warn(`[${namespace}] Layer ${layer.name} has no URL specified`);
+    } else {
+      console.log(`[${namespace}] Using URL for layer ${layer.name}:`, layerUrl);
+    }
+    
+    // Create appropriate layer based on type
+    try {
+      const layerTypeLower = (layer.type || '').toLowerCase();
+      console.log(`[${namespace}] Attempting to create layer type: ${layerTypeLower}`);
+      
+      if (layerTypeLower === 'featurelayer' && FeatureLayer) {
+        // Create feature layer
+        console.log(`[${namespace}] Creating FeatureLayer: ${layer.name} with URL:`, layerUrl);
+        layerInstance = new FeatureLayer({
+          url: layerUrl,
+          title: String(layer.name), // Ensure string
+          visible: !!layer.visible,
+          opacity: Number(opacity), // Ensure number
+          outFields: ['*']
+        });
+      } else if ((layerTypeLower === 'imagelayer' || layerTypeLower === 'imagerylayer') && ImageryLayer) {
+        // Imagery layer
+        console.log(`[${namespace}] Creating ImageryLayer: ${layer.name} with URL:`, layerUrl);
+        layerInstance = new ImageryLayer({
+          url: layerUrl,
+          title: String(layer.name), // Ensure string
+          visible: !!layer.visible,
+          opacity: Number(opacity) // Ensure number
+        });
+      } else if (layerTypeLower === 'tilelayer' && TileLayer) {
+        // Tile layer
+        console.log(`[${namespace}] Creating TileLayer: ${layer.name} with URL:`, layerUrl);
+        layerInstance = new TileLayer({
+          url: layerUrl,
+          title: String(layer.name), // Ensure string
+          visible: !!layer.visible,
+          opacity: Number(opacity) // Ensure number
+        });
+      } else if (layerTypeLower === 'mapimagelayer' && MapImageLayer) {
+        // Map Image layer
+        console.log(`[${namespace}] Creating MapImageLayer: ${layer.name} with URL:`, layerUrl);
+        layerInstance = new MapImageLayer({
+          url: layerUrl,
+          title: String(layer.name), // Ensure string
+          visible: !!layer.visible,
+          opacity: Number(opacity) // Ensure number
+        });
+      } else if (layerTypeLower === 'wmslayer' && WMSLayer) {
+        // WMS layer
+        console.log(`[${namespace}] Creating WMSLayer: ${layer.name} with URL:`, layerUrl);
+        layerInstance = new WMSLayer({
+          url: layerUrl,
+          title: String(layer.name), // Ensure string
+          visible: !!layer.visible,
+          opacity: Number(opacity) // Ensure number
+        });
+      } else if (layerTypeLower === 'webtilelayer' && WebTileLayer) {
+        // Web Tile layer
+        console.log(`[${namespace}] Creating WebTileLayer: ${layer.name} with URL:`, layerUrl);
+        layerInstance = new WebTileLayer({
+          urlTemplate: layerUrl,
+          title: String(layer.name), // Ensure string
+          visible: !!layer.visible,
+          opacity: Number(opacity) // Ensure number
+        });
+      } else {
+        // Fallback to TileLayer if type is unknown but a URL is provided
+        if (layerUrl && TileLayer) {
+          console.warn(`[${namespace}] Unknown layer type '${layer.type}', trying as TileLayer`);
+          layerInstance = new TileLayer({
+            url: layerUrl,
+            title: String(layer.name),
+            visible: !!layer.visible,
+            opacity: Number(opacity)
+          });
+        } else {
+          console.warn(`[${namespace}] Unable to create layer for type: ${layer.type}. Available modules:`, {
+            FeatureLayer: !!FeatureLayer,
+            TileLayer: !!TileLayer,
+            ImageryLayer: !!ImageryLayer
+          });
+        }
+      }
+    } catch (e) {
+      console.error(`[${namespace}] Error creating layer instance:`, e);
+    }
+    
+    // Add layer to map
+    if (layerInstance) {
+      console.log(`[${namespace}] Adding layer to map: ${layer.name}`);
+      map.add(layerInstance);
+      // Use numeric id consistently but convert to string for the map key
+      layerInstanceMap.set(String(layer.id), layerInstance);
+    } else {
+      console.warn(`[${namespace}] Failed to create layer instance for ${layer.name}`);
+    }
+  } catch (error: unknown) {
+    console.error(`[${namespace}] 添加图层 ${layer.name} 失败:`, error);
+    ElMessage.error(`添加图层 ${layer.name} 失败`);
+  }
+};
+
+// Add missing Layer handling functions
+const toggleLayerVisibility = (layer: MapLayer) => {
+  // Update layer on map - convert the numeric id to string for lookup
+  const layerInstance = layerInstanceMap.get(String(layer.id));
+  if (layerInstance) {
+    layerInstance.visible = !!layer.visible;
+  }
+};
+
+const showLayerSettings = (layer: MapLayer) => {
+  currentLayer.value = layer;
+  
+  // Fill form with proper type conversions
+  layerSettingsForm.name = String(layer.name);
+  layerSettingsForm.type = String(layer.type);
+  // Ensure opacity is strictly a number - handle all possible type conversions
+  let opacityValue = 1; 
+  if (typeof layer.opacity === 'number') {
+    opacityValue = layer.opacity;
+  } else if (layer.opacity !== undefined && layer.opacity !== null) {
+    try {
+      opacityValue = Number(layer.opacity);
+      if (isNaN(opacityValue)) opacityValue = 1;
+    } catch (e) {
+      console.warn(`[${namespace}] Invalid opacity value, using default`);
+      opacityValue = 1;
+    }
+  }
+  layerSettingsForm.opacity = opacityValue;
+  
+  // Show dialog
+  layerSettingsVisible.value = true;
+};
+
+const applyLayerSettings = () => {
+  if (!currentLayer.value) return;
+  
+  // Ensure opacity is a number
+  const opacity = typeof layerSettingsForm.opacity === 'number' ? 
+    layerSettingsForm.opacity : Number(layerSettingsForm.opacity);
+  
+  // Update local state
+  const layerId = currentLayer.value.id;
+  const layerIndex = layers.value.findIndex(l => l.id === layerId);
+  
+  if (layerIndex !== -1) {
+    // Store as number in layers array
+    layers.value[layerIndex].opacity = opacity;
+  }
+  
+  // Update layer on map
+  const layerInstance = layerInstanceMap.get(String(layerId)); // Ensure string
+  if (layerInstance) {
+    // Set as number on layer instance
+    layerInstance.opacity = Number(opacity); // Ensure number
+  }
+  
+  // Close dialog
+  layerSettingsVisible.value = false;
+};
+
+const switchBasemap = (basemapType: string) => {
+  if (!map) {
+    console.warn(`[${namespace}] Cannot switch basemap, map not initialized`);
+    return;
+  }
+  
+  console.log(`[${namespace}] Switching basemap to:`, basemapType);
+  currentBasemap.value = basemapType;
+  
+  try {
+    map.basemap = basemapType;
+    console.log(`[${namespace}] Basemap switched successfully to:`, basemapType);
+  } catch (error) {
+    console.error(`[${namespace}] Error switching basemap:`, error);
+    ElMessage.error(`切换底图失败，请重试`);
+// Add a demo layer for testing
+const addDemoLayer = () => {
+  if (!map || !window.esriModules) {
+    console.warn(`[${namespace}] Cannot add demo layer: map or esriModules not available`);
+    return;
+  }
+{{ ... }}
+    console.log(`[${namespace}] Adding demo layers`);
+    
+    // Clear any existing layers
+    layers.value = [];
+    
+    // Only add demo layers if we have the TileLayer module - using optional chaining for safety
+    const esriModules = window.esriModules; // local reference for type safety
+    if (esriModules?.TileLayer) {
+      // Add a sample layer so the UI is not empty
+      const demoLayer = {
+        id: 99999,
+        name: '示例图层 (OpenStreetMap)',
+        type: 'TileLayer',
+{{ ... }}
+      layers.value.push(demoLayer);
+      addLayerToMap(demoLayer);
+      console.log(`[${namespace}] Added demo TileLayer`);
+    }
+    
+    // Only add feature layer if we have the FeatureLayer module - using optional chaining for safety
+    if (esriModules?.FeatureLayer) {
+      const demoFeatureLayer = {
+        id: 99998,
+        name: '示例要素图层',
+        type: 'FeatureLayer',
+        visible: true,
+{{ ... }}
+    // 4. Initialize map
+    console.log(`[${namespace}] 4. Initializing map...`);
+    loadingMessage.value = '初始化地图...';
+    await initMap();
+    
+    // Add ArcGIS widgets with vertical// Load widget modules
+  if (window.esriModules) {
+    try {
+      // Use safe type checking for widget modules
+      const esriModules = window.esriModules; // local reference for type safety
+      const Home = esriModules.Home;
+      const Expand = esriModules.Expand;
+      const BasemapGallery = esriModules.BasemapGallery;
+      const Legend = esriModules.Legend;
+      const ScaleBar = esriModules.ScaleBar;
+      
+      if (!Home || !Expand || !BasemapGallery) {
+        console.warn(`[${namespace}] Some widget modules are missing:`, {
+          Home: !!Home,
+          Expand: !!Expand,
+          BasemapGallery: !!BasemapGallery,
+          Legend: !!Legend,
+          ScaleBar: !!ScaleBar
+        });
+      }
+
+    if (Home) {
+      const homeWidget = new Home({ view: mapView });
+      mapView.ui.add(homeWidget, 'top-left');
+    }
+{{ ... }}
+    }
+  });
+  
+  // Clear any pending timeouts
+  if (loadingTimeoutId) {
+    clearTimeout(loadingTimeoutId);
+  }
+};
+
+// CSS loading function is defined earlier in the file
+// Use the previously defined loadArcGISCss function
+const loadArcGISCss = (): Promise<void> => {
+  return new Promise<void>((resolve, reject) => {
+    // Check if CSS is already loaded
+    const existingLinks = document.querySelectorAll('link[href*="arcgis"]');
+    
+    if (existingLinks.length === 0) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = 'https://js.arcgis.com/4.25/esri/themes/light/main.css';
+      link.onload = () => {
+        console.log(`[${namespace}] ArcGIS CSS loaded successfully`);
+        cssLoaded.value = true;
+        loadingMessage.value = 'ArcGIS CSS 样式加载完成...';
+        resolve();
+      };
+      
+      link.onerror = () => {
+        console.error(`[${namespace}] Failed to load ArcGIS CSS`);
+        reject(new Error(`[${namespace}] Failed to load ArcGIS CSS`));
+      };
+      
+      document.head.appendChild(link);
+    } else {
+      console.log(`[${namespace}] ArcGIS CSS already loaded`);
+      cssLoaded.value = true;
+      resolve();
+    }
+  });
+};
+
+// Expose methods for external use - consolidated to avoid duplicates
+defineExpose({
+  zoomIn,
+  zoomOut,
+  toggleLayerVisibility,
+  showLayerSettings,
+  applyLayerSettings,
+  switchBasemap,
+  homeExtent,
+  startMeasureDistance,
+  startMeasureArea,
+  printMap,
+  mapView,
+  map,
+  loading,
+  cssLoaded,
+  apiLoaded
+});
+</script>
+
+<style scoped lang="scss">
+.app-container {
+{{ ... }}
+  height: 100vh;
+  position: relative;
+}
+
+.map-loading-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: calc(100vh - 84px);
+  background-color: #f5f5f5;
+  
+  .map-loading-card {
+    width: 400px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    
+    .loading-content {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      
+      .loading-text {
+        text-align: center;
+        color: #606266;
+        font-size: 14px;
+        margin-top: 10px;
+      }
+    }
+  }
+}
+
+.webgis-container {
+  width: 100%;
+  height: calc(100vh - 84px); /* Account for header and footer */
+  position: relative;
+  display: flex;
+}
+
+.map-container {
+  flex: 1;
+  position: relative;
+  display: flex;
+  min-height: 600px; /* Ensure minimum height */
+}
+
+.map-view {
+  flex: 1;
+  height: 100%;
+  background-color: #eee;
+  position: relative;
+  overflow: hidden; /* Prevent content overflow */
+  width: 100%;
+}
+
+#mapViewDiv {
+  width: 100%;
+  height: 100%;
+  min-height: 600px;
+  position: relative;
+}
+
+.map-controls.top-left-controls {
+  position: absolute;
+  left: 20px;
+  top: 20px;
+  z-index: 10;
+  display: flex;
+  flex-direction: row;
+  gap: 16px;
+  align-items: center;
+}
+
+.map-toolbar {
+  position: absolute;
+  top: 10px;
+  left: 15px;
+  display: flex;
+  flex-direction: column;
+  background-color: white;
+  border-radius: 4px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  z-index: 20;
+  padding: 10px;
+}
+
+.map-toolbar-vertical .el-button-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.map-toolbar-vertical .el-button-group .el-button {
+  margin-bottom: 5px;
+  margin-left: 0 !important;
+}
+
+.divider-small {
+  margin: 5px 0;
+}
+
+/* Layer control positioned on left */
+.layer-control-vertical {
+  position: absolute;
+  top: 15px;
+  left: 90px; /* Positioned to the right of the vertical toolbar */
+  width: 300px;
+  background: white;
+  border-radius: 4px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  z-index: 20;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.ml-10 {
+  margin-left: 10px;
+}
+
+.basemap-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px;
+}
+
+.basemap-item {
+  width: 120px;
+  height: 100px;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  overflow: hidden;
+  position: relative;
+}
+
+.basemap-item.active {
+  border-color: #409eff;
+}
+
+.basemap-item img {
+  width: 100%;
+  height: 80%;
+  object-fit: cover;
+}
+
+.basemap-label {
+  height: 20%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(0, 0, 0, 0.7);
+  color: white;
+  font-size: 12px;
+}
+
+.print-container {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9999;
+  background: white;
+  padding: 20px;
+  border-radius: 4px;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
+}
+
+.print-close-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: #f56c6c;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+.map-controls.top-right {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 30;
+}
+</style>

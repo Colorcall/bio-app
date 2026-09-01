@@ -1,0 +1,23 @@
+-- 模块级监测站信息表，用于每个保护站的各监测模块可配置多个子站点
+CREATE TABLE IF NOT EXISTS env_station_module_info (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键',
+  station_id BIGINT NOT NULL COMMENT '所属保护区站点ID',
+  module_code VARCHAR(16) NOT NULL COMMENT '模块代码：WQ/HY/MET',
+  name VARCHAR(128) NULL DEFAULT NULL COMMENT '模块监测站名称',
+  location VARCHAR(255) NULL DEFAULT NULL COMMENT '位置',
+  maintenance_frequency INT NULL DEFAULT 0 COMMENT '维修次数',
+  usage_date DATE NULL DEFAULT NULL COMMENT '使用日期',
+  attachment VARCHAR(255) NULL DEFAULT NULL COMMENT '附属物',
+  longitude DECIMAL(10,6) NULL DEFAULT NULL COMMENT '经度',
+  latitude DECIMAL(10,6) NULL DEFAULT NULL COMMENT '纬度',
+  status TINYINT(1) NULL DEFAULT 1 COMMENT '状态(0:停用 1:启用)',
+  remark VARCHAR(255) NULL DEFAULT NULL COMMENT '备注',
+  tenant_id BIGINT NULL DEFAULT 1 COMMENT '租户编号',
+  creator VARCHAR(64) NULL DEFAULT NULL,
+  create_time DATETIME NULL DEFAULT CURRENT_TIMESTAMP,
+  updater VARCHAR(64) NULL DEFAULT NULL,
+  update_time DATETIME NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted BIT(1) NULL DEFAULT b'0',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_station_module_name (station_id, module_code, name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='模块级监测站信息';

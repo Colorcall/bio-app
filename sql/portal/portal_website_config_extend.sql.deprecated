@@ -1,0 +1,54 @@
+-- 扩展网站配置表，添加轮播图、保护区信息、关于页面配置
+-- 执行日期: 2025-12-11
+
+-- 添加轮播图配置字段（JSON格式存储多张轮播图）
+ALTER TABLE `portal_website_config` 
+ADD COLUMN `carousel_images` JSON COMMENT '轮播图配置(JSON数组，每项包含imageUrl, title, subtitle)' AFTER `banner_subtitle`;
+
+-- 添加保护区信息字段
+ALTER TABLE `portal_website_config`
+ADD COLUMN `reserve_intro` TEXT COMMENT '保护区简介（首页展示）' AFTER `carousel_images`,
+ADD COLUMN `reserve_address` VARCHAR(500) COMMENT '保护区地址' AFTER `reserve_intro`;
+
+-- 添加关于页面配置字段
+ALTER TABLE `portal_website_config`
+ADD COLUMN `about_content` TEXT COMMENT '关于我们详细内容' AFTER `reserve_address`,
+ADD COLUMN `mission_vision` TEXT COMMENT '使命与愿景' AFTER `about_content`,
+ADD COLUMN `establishment_year` VARCHAR(50) COMMENT '成立年份' AFTER `mission_vision`;
+
+-- 更新系统租户的默认数据
+UPDATE `portal_website_config` 
+SET 
+  `carousel_images` = JSON_ARRAY(
+    JSON_OBJECT(
+      'imageUrl', 'https://images.unsplash.com/photo-1441974231531-c6227db76b6e',
+      'title', '保护自然多样性，珍爱每一个物种',
+      'subtitle', '探索我们保护荒野区域的丰富生物多样性。这里是数百种植物、动物和昆虫的家园。'
+    )
+  ),
+  `reserve_intro` = '荒野生物多样性保护区成立于1985年，是一个致力于保护本地物种及其栖息地的自然保护区。',
+  `reserve_address` = '荒野保护区，生态保护中心\n123 Nature Way, Wilderness County',
+  `about_content` = '荒野国家级自然保护区致力于保护和维护我们地区独特的生物多样性。我们的保护区覆盖5,000多公顷的原始栖息地，为2,847多种物种提供庇护所。',
+  `mission_vision` = '我们的使命是通过科学研究、栖息地保护和公众教育来保护生物多样性。我们的愿景是创建一个人与自然和谐共存的世界。',
+  `establishment_year` = '1985'
+WHERE `tenant_id` = 1;
+
+-- 为小北湖租户添加示例数据
+UPDATE `portal_website_config`
+SET
+  `carousel_images` = JSON_ARRAY(
+    JSON_OBJECT(
+      'imageUrl', 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4',
+      'title', '守护小北湖的自然之美',
+      'subtitle', '小北湖国家级自然保护区，珍稀物种的天堂，生态保护的典范。'
+    )
+  ),
+  `reserve_intro` = '小北湖国家级自然保护区成立于1997年，是东北地区重要的湿地生态系统保护区。',
+  `reserve_address` = '黑龙江省绥化市小北湖保护区管理局',
+  `about_content` = '小北湖国家级自然保护区位于黑龙江省，总面积18,000公顷，是典型的湿地生态系统。保护区内栖息着丹顶鹤、东方白鹳等珍稀鸟类，是候鸟迁徙的重要中转站。',
+  `mission_vision` = '坚持"保护优先、科学管理、合理利用、持续发展"的原则，致力于打造国际一流的湿地生态保护区。',
+  `establishment_year` = '1997'
+WHERE `tenant_id` = 162;
+
+-- 完成提示
+SELECT '网站配置表扩展完成！已添加轮播图、保护区信息、关于页面配置字段。' as message;

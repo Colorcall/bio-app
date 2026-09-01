@@ -1,0 +1,775 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.iocoder.yudao.module.portal.biz.dal.mysql.species.PortalSpeciesMapper">
+
+    <!-- 物种结果映射 -->
+    <resultMap id="SpeciesResultMap" type="cn.iocoder.yudao.module.portal.biz.controller.admin.species.vo.PortalSpeciesRespVO">
+        <id property="id" column="id"/>
+        <result property="name" column="chinese_name"/>
+        <result property="scientificName" column="species_name_latin"/>
+        <result property="alias" column="alias"/>
+        <result property="image" column="image"/>
+        <result property="status" column="status"/>
+        <result property="category" column="category"/>
+        <result property="morphology" column="morphology"/>
+        <result property="habitat" column="habitat"/>
+        <result property="distributionDescription" column="distribution_description"/>
+        <result property="usageInfo" column="usage_info"/>
+        <result property="protectionLevel" column="protection_level"/>
+        <result property="endangeredLevel" column="endangered_level"/>
+        <result property="notes" column="notes"/>
+        <!-- 生物分类信息 -->
+        <result property="kingdom" column="kingdom"/>
+        <result property="phylum" column="phylum"/>
+        <result property="clazz" column="clazz"/>
+        <result property="orderName" column="order_name"/>
+        <result property="family" column="family"/>
+        <result property="genus" column="genus"/>
+    </resultMap>
+
+    <!-- 分页查询 -->
+    <select id="selectPage" resultMap="SpeciesResultMap">
+        <if test="reqVO.type == null">
+            <!-- 不指定类型时，合并动物、植物、真菌数据 -->
+            SELECT * FROM (
+                SELECT 
+                a.animal_id as id,
+                'animal' as type,
+                a.chinese_name,
+                a.species_name_latin,
+                a.alias,
+                COALESCE(NULLIF(a.appearance_image_url, ''), NULLIF(a.head_image_url, ''), NULLIF(a.body_image_url, ''), NULLIF(a.limps_image_url, ''), NULLIF(a.tail_image_url, ''), NULLIF(a.habitat_image_url, '')) as image,
+                CASE 
+                    WHEN a.endangered_level LIKE '%极危%' OR a.endangered_level LIKE '%濒危%' THEN 'Endangered'
+                    WHEN a.endangered_level LIKE '%易危%' OR a.endangered_level LIKE '%近危%' THEN 'Rare'
+                    WHEN a.protection_level LIKE '%国家%' OR a.protection_level LIKE '%一级%' OR a.protection_level LIKE '%二级%' THEN 'Protected'
+                    ELSE 'Common'
+                END as status,
+                CASE 
+                    WHEN c.clazz LIKE '%鸟纲%' OR c.clazz = 'Aves' THEN 'birds'
+                    WHEN c.clazz LIKE '%哺乳纲%' OR c.clazz = 'Mammalia' THEN 'mammals'
+                    WHEN c.clazz LIKE '%两栖纲%' OR c.clazz = 'Amphibia' THEN 'amphibians'
+                    WHEN c.clazz LIKE '%昆虫纲%' OR c.clazz = 'Insecta' THEN 'insects'
+                    ELSE 'animals'
+                END as category,
+                a.morphology,
+                a.habitat,
+                a.distribution_description,
+                a.usage_info,
+                a.protection_level,
+                a.endangered_level,
+                a.notes,
+                '动物界' as kingdom,
+                c.phylum as phylum,
+                c.clazz as clazz,
+                c.order_name as order_name,
+                c.family as family,
+                c.genus as genus
+            FROM bio_animals a
+            LEFT JOIN bio_classification c ON a.genus_id = c.id
+            WHERE a.deleted = 0 AND a.displayed = 1
+            <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                AND (a.chinese_name LIKE CONCAT('%', #{reqVO.keyword}, '%') OR a.species_name_latin LIKE CONCAT('%', #{reqVO.keyword}, '%'))
+            </if>
+            <if test="reqVO.protectedOnly != null and reqVO.protectedOnly == true">
+                AND (a.protection_level IS NOT NULL OR a.endangered_level IS NOT NULL)
+            </if>
+            <if test="reqVO.category != null and reqVO.category != ''">
+                AND (
+                    (#{reqVO.category} = 'birds' AND (c.clazz LIKE '%鸟纲%' OR c.clazz = 'Aves'))
+                    OR (#{reqVO.category} = 'mammals' AND (c.clazz LIKE '%哺乳纲%' OR c.clazz = 'Mammalia'))
+                    OR (#{reqVO.category} = 'amphibians' AND (c.clazz LIKE '%两栖纲%' OR c.clazz = 'Amphibia'))
+                    OR (#{reqVO.category} = 'insects' AND (c.clazz LIKE '%昆虫纲%' OR c.clazz = 'Insecta'))
+                )
+            </if>
+            
+            UNION ALL
+            
+            SELECT 
+                p.plant_id as id,
+                'plant' as type,
+                p.chinese_name,
+                p.species_name_latin,
+                p.alias,
+                COALESCE(NULLIF(SUBSTRING_INDEX(p.image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.whole_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.flower_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.fruit_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.leaf_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.stem_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.root_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.community_image_url, ',', 1), '')) as image,
+                CASE 
+                    WHEN p.endangered_level LIKE '%极危%' OR p.endangered_level LIKE '%濒危%' THEN 'Endangered'
+                    WHEN p.endangered_level LIKE '%易危%' OR p.endangered_level LIKE '%近危%' THEN 'Rare'
+                    WHEN p.protection_level LIKE '%国家%' OR p.protection_level LIKE '%一级%' OR p.protection_level LIKE '%二级%' THEN 'Protected'
+                    ELSE 'Common'
+                END as status,
+                'plants' as category,
+                p.morphology,
+                p.habitat,
+                p.distribution_description,
+                p.usage_info,
+                p.protection_level,
+                p.endangered_level,
+                p.notes,
+                '植物界' as kingdom,
+                c.phylum as phylum,
+                c.clazz as clazz,
+                c.order_name as order_name,
+                c.family as family,
+                c.genus as genus
+            FROM bio_plants p
+            LEFT JOIN bio_classification c ON p.genus_id = c.id
+            WHERE p.deleted = 0 AND p.displayed = 1
+            <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                AND (p.chinese_name LIKE CONCAT('%', #{reqVO.keyword}, '%') OR p.species_name_latin LIKE CONCAT('%', #{reqVO.keyword}, '%'))
+            </if>
+            <if test="reqVO.protectedOnly != null and reqVO.protectedOnly == true">
+                AND (p.protection_level IS NOT NULL OR p.endangered_level IS NOT NULL)
+            </if>
+            <if test="reqVO.category != null and reqVO.category != ''">
+                AND #{reqVO.category} = 'plants'
+            </if>
+            
+            UNION ALL
+            
+            SELECT 
+                f.fungi_id as id,
+                'fungi' as type,
+                f.chinese_name,
+                f.species_name_latin,
+                f.alias,
+                f.image_url as image,
+                CASE 
+                    WHEN f.endangered_level LIKE '%极危%' OR f.endangered_level LIKE '%濒危%' THEN 'Endangered'
+                    WHEN f.endangered_level LIKE '%易危%' OR f.endangered_level LIKE '%近危%' THEN 'Rare'
+                    WHEN f.protection_level LIKE '%国家%' OR f.protection_level LIKE '%一级%' OR f.protection_level LIKE '%二级%' THEN 'Protected'
+                    ELSE 'Common'
+                END as status,
+                'fungi' as category,
+                f.morphology,
+                f.habitat,
+                f.distribution_description,
+                f.usage_info,
+                f.protection_level,
+                f.endangered_level,
+                f.notes,
+                '真菌界' as kingdom,
+                c.phylum as phylum,
+                c.clazz as clazz,
+                c.order_name as order_name,
+                c.family as family,
+                c.genus as genus
+            FROM bio_fungi f
+            LEFT JOIN bio_classification c ON f.genus_id = c.id
+            WHERE f.deleted = 0 AND f.displayed = 1
+            <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                AND (f.chinese_name LIKE CONCAT('%', #{reqVO.keyword}, '%') OR f.species_name_latin LIKE CONCAT('%', #{reqVO.keyword}, '%'))
+            </if>
+            <if test="reqVO.protectedOnly != null and reqVO.protectedOnly == true">
+                AND (f.protection_level IS NOT NULL OR f.endangered_level IS NOT NULL)
+            </if>
+            <if test="reqVO.category != null and reqVO.category != ''">
+                AND #{reqVO.category} = 'fungi'
+            </if>
+            ) t
+            ORDER BY t.id DESC
+            LIMIT #{reqVO.pageSize} OFFSET #{reqVO.start}
+        </if>
+        
+        <if test="reqVO.type == 'animal'">
+            SELECT 
+                a.animal_id as id,
+                'animal' as type,
+                a.chinese_name,
+                a.species_name_latin,
+                a.alias,
+                COALESCE(NULLIF(a.appearance_image_url, ''), NULLIF(a.head_image_url, ''), NULLIF(a.body_image_url, ''), NULLIF(a.limps_image_url, ''), NULLIF(a.tail_image_url, ''), NULLIF(a.habitat_image_url, '')) as image,
+                CASE 
+                    WHEN a.endangered_level LIKE '%极危%' OR a.endangered_level LIKE '%濒危%' THEN 'Endangered'
+                    WHEN a.endangered_level LIKE '%易危%' OR a.endangered_level LIKE '%近危%' THEN 'Rare'
+                    WHEN a.protection_level LIKE '%国家%' OR a.protection_level LIKE '%一级%' OR a.protection_level LIKE '%二级%' THEN 'Protected'
+                    ELSE 'Common'
+                END as status,
+                CASE 
+                    WHEN c.clazz LIKE '%鸟纲%' OR c.clazz = 'Aves' THEN 'birds'
+                    WHEN c.clazz LIKE '%哺乳纲%' OR c.clazz = 'Mammalia' THEN 'mammals'
+                    WHEN c.clazz LIKE '%两栖纲%' OR c.clazz = 'Amphibia' THEN 'amphibians'
+                    WHEN c.clazz LIKE '%昆虫纲%' OR c.clazz = 'Insecta' THEN 'insects'
+                    ELSE 'animals'
+                END as category,
+                a.morphology,
+                a.habitat,
+                a.distribution_description,
+                a.usage_info,
+                a.protection_level,
+                a.endangered_level,
+                a.notes,
+                '动物界' as kingdom,
+                c.phylum as phylum,
+                c.clazz as clazz,
+                c.order_name as order_name,
+                c.family as family,
+                c.genus as genus
+            FROM bio_animals a
+            LEFT JOIN bio_classification c ON a.genus_id = c.id
+            WHERE a.deleted = 0 AND a.displayed = 1
+            <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                AND (a.chinese_name LIKE CONCAT('%', #{reqVO.keyword}, '%') OR a.species_name_latin LIKE CONCAT('%', #{reqVO.keyword}, '%'))
+            </if>
+            <if test="reqVO.protectedOnly != null and reqVO.protectedOnly == true">
+                AND (a.protection_level IS NOT NULL OR a.endangered_level IS NOT NULL)
+            </if>
+            <if test="reqVO.category != null and reqVO.category != ''">
+                AND (
+                    (#{reqVO.category} = 'birds' AND (c.clazz LIKE '%鸟纲%' OR c.clazz = 'Aves'))
+                    OR (#{reqVO.category} = 'mammals' AND (c.clazz LIKE '%哺乳纲%' OR c.clazz = 'Mammalia'))
+                    OR (#{reqVO.category} = 'amphibians' AND (c.clazz LIKE '%两栖纲%' OR c.clazz = 'Amphibia'))
+                    OR (#{reqVO.category} = 'insects' AND (c.clazz LIKE '%昆虫纲%' OR c.clazz = 'Insecta'))
+                )
+            </if>
+            ORDER BY a.create_time DESC
+            LIMIT #{reqVO.pageSize} OFFSET #{reqVO.start}
+        </if>
+        
+        <if test="reqVO.type == 'plant'">
+            SELECT 
+                p.plant_id as id,
+                'plant' as type,
+                p.chinese_name,
+                p.species_name_latin,
+                p.alias,
+                COALESCE(NULLIF(SUBSTRING_INDEX(p.image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.whole_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.flower_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.fruit_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.leaf_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.stem_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.root_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.community_image_url, ',', 1), '')) as image,
+                CASE 
+                    WHEN p.endangered_level LIKE '%极危%' OR p.endangered_level LIKE '%濒危%' THEN 'Endangered'
+                    WHEN p.endangered_level LIKE '%易危%' OR p.endangered_level LIKE '%近危%' THEN 'Rare'
+                    WHEN p.protection_level LIKE '%国家%' OR p.protection_level LIKE '%一级%' OR p.protection_level LIKE '%二级%' THEN 'Protected'
+                    ELSE 'Common'
+                END as status,
+                'plants' as category,
+                p.morphology,
+                p.habitat,
+                p.distribution_description,
+                p.usage_info,
+                p.protection_level,
+                p.endangered_level,
+                p.notes,
+                '植物界' as kingdom,
+                c.phylum as phylum,
+                c.clazz as clazz,
+                c.order_name as order_name,
+                c.family as family,
+                c.genus as genus
+            FROM bio_plants p
+            LEFT JOIN bio_classification c ON p.genus_id = c.id
+            WHERE p.deleted = 0 AND p.displayed = 1
+            <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                AND (p.chinese_name LIKE CONCAT('%', #{reqVO.keyword}, '%') OR p.species_name_latin LIKE CONCAT('%', #{reqVO.keyword}, '%'))
+            </if>
+            <if test="reqVO.protectedOnly != null and reqVO.protectedOnly == true">
+                AND (p.protection_level IS NOT NULL OR p.endangered_level IS NOT NULL)
+            </if>
+            ORDER BY p.create_time DESC
+            LIMIT #{reqVO.pageSize} OFFSET #{reqVO.start}
+        </if>
+        
+        <if test="reqVO.type == 'fungi'">
+            SELECT 
+                f.fungi_id as id,
+                'fungi' as type,
+                f.chinese_name,
+                f.species_name_latin,
+                f.alias,
+                f.image_url as image,
+                CASE 
+                    WHEN f.endangered_level LIKE '%极危%' OR f.endangered_level LIKE '%濒危%' THEN 'Endangered'
+                    WHEN f.endangered_level LIKE '%易危%' OR f.endangered_level LIKE '%近危%' THEN 'Rare'
+                    WHEN f.protection_level LIKE '%国家%' OR f.protection_level LIKE '%一级%' OR f.protection_level LIKE '%二级%' THEN 'Protected'
+                    ELSE 'Common'
+                END as status,
+                'fungi' as category,
+                f.morphology,
+                f.habitat,
+                f.distribution_description,
+                f.usage_info,
+                f.protection_level,
+                f.endangered_level,
+                f.notes,
+                '真菌界' as kingdom,
+                c.phylum as phylum,
+                c.clazz as clazz,
+                c.order_name as order_name,
+                c.family as family,
+                c.genus as genus
+            FROM bio_fungi f
+            LEFT JOIN bio_classification c ON f.genus_id = c.id
+            WHERE f.deleted = 0 AND f.displayed = 1
+            <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                AND (f.chinese_name LIKE CONCAT('%', #{reqVO.keyword}, '%') OR f.species_name_latin LIKE CONCAT('%', #{reqVO.keyword}, '%'))
+            </if>
+            <if test="reqVO.protectedOnly != null and reqVO.protectedOnly == true">
+                AND (f.protection_level IS NOT NULL OR f.endangered_level IS NOT NULL)
+            </if>
+            ORDER BY f.create_time DESC
+            LIMIT #{reqVO.pageSize} OFFSET #{reqVO.start}
+        </if>
+    </select>
+
+    <!-- 根据ID和类型查询详情 -->
+    <select id="selectById" resultMap="SpeciesResultMap">
+        <if test="type == 'animal'">
+            SELECT 
+                a.animal_id as id,
+                'animal' as type,
+                a.chinese_name,
+                a.species_name_latin,
+                a.alias,
+                COALESCE(NULLIF(a.appearance_image_url, ''), NULLIF(a.head_image_url, ''), NULLIF(a.body_image_url, ''), NULLIF(a.limps_image_url, ''), NULLIF(a.tail_image_url, ''), NULLIF(a.habitat_image_url, '')) as image,
+                CASE 
+                    WHEN a.endangered_level LIKE '%极危%' OR a.endangered_level LIKE '%濒危%' THEN 'Endangered'
+                    WHEN a.endangered_level LIKE '%易危%' OR a.endangered_level LIKE '%近危%' THEN 'Rare'
+                    WHEN a.protection_level LIKE '%国家%' OR a.protection_level LIKE '%一级%' OR a.protection_level LIKE '%二级%' THEN 'Protected'
+                    ELSE 'Common'
+                END as status,
+                CASE 
+                    WHEN c.clazz LIKE '%鸟纲%' OR c.clazz = 'Aves' THEN 'birds'
+                    WHEN c.clazz LIKE '%哺乳纲%' OR c.clazz = 'Mammalia' THEN 'mammals'
+                    WHEN c.clazz LIKE '%两栖纲%' OR c.clazz = 'Amphibia' THEN 'amphibians'
+                    WHEN c.clazz LIKE '%昆虫纲%' OR c.clazz = 'Insecta' THEN 'insects'
+                    ELSE 'animals'
+                END as category,
+                a.morphology,
+                a.habitat,
+                a.distribution_description,
+                a.usage_info,
+                a.protection_level,
+                a.endangered_level,
+                a.notes,
+                '动物界' as kingdom,
+                c.phylum as phylum,
+                c.clazz as clazz,
+                c.order_name as order_name,
+                c.family as family,
+                c.genus as genus
+            FROM bio_animals a
+            LEFT JOIN bio_classification c ON a.genus_id = c.id
+            WHERE a.animal_id = #{id} AND a.deleted = 0
+        </if>
+        
+        <if test="type == 'plant'">
+            SELECT 
+                p.plant_id as id,
+                'plant' as type,
+                p.chinese_name,
+                p.species_name_latin,
+                p.alias,
+                COALESCE(
+                    NULLIF(SUBSTRING_INDEX(p.image_url, ',', 1), ''), 
+                    NULLIF(SUBSTRING_INDEX(p.whole_image_url, ',', 1), ''), 
+                    NULLIF(SUBSTRING_INDEX(p.flower_image_url, ',', 1), ''), 
+                    NULLIF(SUBSTRING_INDEX(p.fruit_image_url, ',', 1), ''), 
+                    NULLIF(SUBSTRING_INDEX(p.leaf_image_url, ',', 1), ''), 
+                    NULLIF(SUBSTRING_INDEX(p.stem_image_url, ',', 1), ''), 
+                    NULLIF(SUBSTRING_INDEX(p.root_image_url, ',', 1), ''), 
+                    NULLIF(SUBSTRING_INDEX(p.community_image_url, ',', 1), '')
+                ) as image,
+                CASE 
+                    WHEN p.endangered_level LIKE '%极危%' OR p.endangered_level LIKE '%濒危%' THEN 'Endangered'
+                    WHEN p.endangered_level LIKE '%易危%' OR p.endangered_level LIKE '%近危%' THEN 'Rare'
+                    WHEN p.protection_level LIKE '%国家%' OR p.protection_level LIKE '%一级%' OR p.protection_level LIKE '%二级%' THEN 'Protected'
+                    ELSE 'Common'
+                END as status,
+                'plants' as category,
+                p.morphology,
+                p.habitat,
+                p.distribution_description,
+                p.usage_info,
+                p.protection_level,
+                p.endangered_level,
+                p.notes,
+                '植物界' as kingdom,
+                c.phylum as phylum,
+                c.clazz as clazz,
+                c.order_name as order_name,
+                c.family as family,
+                c.genus as genus
+            FROM bio_plants p
+            LEFT JOIN bio_classification c ON p.genus_id = c.id
+            WHERE p.plant_id = #{id} AND p.deleted = 0
+        </if>
+        
+        <if test="type == 'fungi'">
+            SELECT 
+                f.fungi_id as id,
+                'fungi' as type,
+                f.chinese_name,
+                f.species_name_latin,
+                f.alias,
+                f.image_url as image,
+                CASE 
+                    WHEN f.endangered_level LIKE '%极危%' OR f.endangered_level LIKE '%濒危%' THEN 'Endangered'
+                    WHEN f.endangered_level LIKE '%易危%' OR f.endangered_level LIKE '%近危%' THEN 'Rare'
+                    WHEN f.protection_level LIKE '%国家%' OR f.protection_level LIKE '%一级%' OR f.protection_level LIKE '%二级%' THEN 'Protected'
+                    ELSE 'Common'
+                END as status,
+                'fungi' as category,
+                f.morphology,
+                f.habitat,
+                f.distribution_description,
+                f.usage_info,
+                f.protection_level,
+                f.endangered_level,
+                f.notes,
+                '真菌界' as kingdom,
+                c.phylum as phylum,
+                c.clazz as clazz,
+                c.order_name as order_name,
+                c.family as family,
+                c.genus as genus
+            FROM bio_fungi f
+            LEFT JOIN bio_classification c ON f.genus_id = c.id
+            WHERE f.fungi_id = #{id} AND f.deleted = 0
+        </if>
+    </select>
+
+    <!-- 根据分类查询 -->
+    <select id="selectPageByCategory" resultMap="SpeciesResultMap">
+        <if test="reqVO.category == 'birds' or reqVO.category == 'mammals' or reqVO.category == 'amphibians' or reqVO.category == 'insects'">
+            SELECT 
+                a.animal_id as id,
+                'animal' as type,
+                a.chinese_name,
+                a.species_name_latin,
+                a.alias,
+                COALESCE(NULLIF(a.appearance_image_url, ''), NULLIF(a.head_image_url, ''), NULLIF(a.body_image_url, ''), NULLIF(a.limps_image_url, ''), NULLIF(a.tail_image_url, ''), NULLIF(a.habitat_image_url, '')) as image,
+                CASE 
+                    WHEN a.endangered_level LIKE '%极危%' OR a.endangered_level LIKE '%濒危%' THEN 'Endangered'
+                    WHEN a.endangered_level LIKE '%易危%' OR a.endangered_level LIKE '%近危%' THEN 'Rare'
+                    WHEN a.protection_level LIKE '%国家%' OR a.protection_level LIKE '%一级%' OR a.protection_level LIKE '%二级%' THEN 'Protected'
+                    ELSE 'Common'
+                END as status,
+                #{reqVO.category} as category,
+                a.morphology,
+                a.habitat,
+                a.distribution_description,
+                a.usage_info,
+                a.protection_level,
+                a.endangered_level,
+                a.notes,
+                '动物界' as kingdom,
+                c.phylum as phylum,
+                c.clazz as clazz,
+                c.order_name as order_name,
+                c.family as family,
+                c.genus as genus
+            FROM bio_animals a
+            LEFT JOIN bio_classification c ON a.genus_id = c.id
+            WHERE a.deleted = 0 AND a.displayed = 1
+            AND (
+                (#{reqVO.category} = 'birds' AND (c.clazz LIKE '%鸟纲%' OR c.clazz = 'Aves'))
+                OR (#{reqVO.category} = 'mammals' AND (c.clazz LIKE '%哺乳纲%' OR c.clazz = 'Mammalia'))
+                OR (#{reqVO.category} = 'amphibians' AND (c.clazz LIKE '%两栖纲%' OR c.clazz = 'Amphibia'))
+                OR (#{reqVO.category} = 'insects' AND (c.clazz LIKE '%昆虫纲%' OR c.clazz = 'Insecta'))
+            )
+            ORDER BY (COALESCE(NULLIF(a.appearance_image_url, ''), NULLIF(a.head_image_url, ''), NULLIF(a.body_image_url, ''), NULLIF(a.limps_image_url, ''), NULLIF(a.tail_image_url, ''), NULLIF(a.habitat_image_url, '')) IS NOT NULL) DESC, a.create_time DESC
+            LIMIT #{reqVO.pageSize} OFFSET #{reqVO.start}
+        </if>
+        <if test="reqVO.category == 'plants'">
+            SELECT 
+                p.plant_id as id,
+                'plant' as type,
+                p.chinese_name,
+                p.species_name_latin,
+                p.alias,
+                COALESCE(NULLIF(SUBSTRING_INDEX(p.image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.whole_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.flower_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.fruit_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.leaf_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.stem_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.root_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.community_image_url, ',', 1), '')) as image,
+                CASE 
+                    WHEN p.endangered_level LIKE '%极危%' OR p.endangered_level LIKE '%濒危%' THEN 'Endangered'
+                    WHEN p.endangered_level LIKE '%易危%' OR p.endangered_level LIKE '%近危%' THEN 'Rare'
+                    WHEN p.protection_level LIKE '%国家%' OR p.protection_level LIKE '%一级%' OR p.protection_level LIKE '%二级%' THEN 'Protected'
+                    ELSE 'Common'
+                END as status,
+                'plants' as category,
+                p.morphology,
+                p.habitat,
+                p.distribution_description,
+                p.usage_info,
+                p.protection_level,
+                p.endangered_level,
+                p.notes,
+                '植物界' as kingdom,
+                c.phylum as phylum,
+                c.clazz as clazz,
+                c.order_name as order_name,
+                c.family as family,
+                c.genus as genus
+            FROM bio_plants p
+            LEFT JOIN bio_classification c ON p.genus_id = c.id
+            WHERE p.deleted = 0 AND p.displayed = 1
+            ORDER BY (COALESCE(NULLIF(SUBSTRING_INDEX(p.image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.whole_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.flower_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.fruit_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.leaf_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.stem_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.root_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.community_image_url, ',', 1), '')) IS NOT NULL) DESC, p.create_time DESC
+            LIMIT #{reqVO.pageSize} OFFSET #{reqVO.start}
+        </if>
+        <if test="reqVO.category == 'fungi'">
+            SELECT 
+                fungi_id as id,
+                'fungi' as type,
+                chinese_name,
+                species_name_latin,
+                alias,
+                image_url as image,
+                CASE 
+                    WHEN endangered_level LIKE '%极危%' OR endangered_level LIKE '%濒危%' THEN 'Endangered'
+                    WHEN endangered_level LIKE '%易危%' OR endangered_level LIKE '%近危%' THEN 'Rare'
+                    WHEN protection_level LIKE '%国家%' OR protection_level LIKE '%一级%' OR protection_level LIKE '%二级%' THEN 'Protected'
+                    ELSE 'Common'
+                END as status,
+                'fungi' as category,
+                morphology,
+                habitat,
+                distribution_description,
+                usage_info,
+                protection_level,
+                endangered_level,
+                notes
+            FROM bio_fungi
+            WHERE deleted = 0 AND displayed = 1
+            ORDER BY (image_url IS NOT NULL AND image_url != '') DESC, create_time DESC
+            LIMIT #{reqVO.pageSize} OFFSET #{reqVO.start}
+        </if>
+    </select>
+
+    <!-- 查询推荐物种（首页展示：动物+植物+真菌） -->
+    <select id="selectFeaturedSpecies" resultMap="SpeciesResultMap">
+        SELECT * FROM (
+            SELECT 
+                a.animal_id as id,
+                'animal' as type,
+                a.chinese_name,
+                a.species_name_latin,
+                a.alias,
+                COALESCE(NULLIF(a.appearance_image_url, ''), NULLIF(a.head_image_url, ''), NULLIF(a.body_image_url, ''), NULLIF(a.limps_image_url, ''), NULLIF(a.tail_image_url, ''), NULLIF(a.habitat_image_url, '')) as image,
+                CASE 
+                    WHEN a.endangered_level LIKE '%极危%' OR a.endangered_level LIKE '%濒危%' THEN 'Endangered'
+                    WHEN a.endangered_level LIKE '%易危%' OR a.endangered_level LIKE '%近危%' THEN 'Rare'
+                    WHEN a.protection_level LIKE '%国家%' OR a.protection_level LIKE '%一级%' OR a.protection_level LIKE '%二级%' THEN 'Protected'
+                    ELSE 'Common'
+                END as status,
+                CASE 
+                    WHEN c.clazz LIKE '%鸟纲%' OR c.clazz = 'Aves' THEN 'birds'
+                    WHEN c.clazz LIKE '%哺乳纲%' OR c.clazz = 'Mammalia' THEN 'mammals'
+                    WHEN c.clazz LIKE '%两栖纲%' OR c.clazz = 'Amphibia' THEN 'amphibians'
+                    WHEN c.clazz LIKE '%昆虫纲%' OR c.clazz = 'Insecta' THEN 'insects'
+                    ELSE 'animals'
+                END as category,
+                a.morphology,
+                a.habitat,
+                a.distribution_description,
+                a.usage_info,
+                a.protection_level,
+                a.endangered_level,
+                a.notes,
+                '动物界' as kingdom,
+                c.phylum as phylum,
+                c.clazz as clazz,
+                c.order_name as order_name,
+                c.family as family,
+                c.genus as genus,
+                a.create_time
+            FROM bio_animals a
+            LEFT JOIN bio_classification c ON a.genus_id = c.id
+            WHERE a.deleted = 0 AND a.displayed = 1 AND COALESCE(NULLIF(a.appearance_image_url, ''), NULLIF(a.head_image_url, ''), NULLIF(a.body_image_url, ''), NULLIF(a.limps_image_url, ''), NULLIF(a.tail_image_url, ''), NULLIF(a.habitat_image_url, '')) IS NOT NULL
+            
+            UNION ALL
+            
+            SELECT 
+                p.plant_id as id,
+                'plant' as type,
+                p.chinese_name,
+                p.species_name_latin,
+                p.alias,
+                COALESCE(NULLIF(SUBSTRING_INDEX(p.image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.whole_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.flower_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.fruit_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.leaf_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.stem_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.root_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.community_image_url, ',', 1), '')) as image,
+                CASE 
+                    WHEN p.endangered_level LIKE '%极危%' OR p.endangered_level LIKE '%濒危%' THEN 'Endangered'
+                    WHEN p.endangered_level LIKE '%易危%' OR p.endangered_level LIKE '%近危%' THEN 'Rare'
+                    WHEN p.protection_level LIKE '%国家%' OR p.protection_level LIKE '%一级%' OR p.protection_level LIKE '%二级%' THEN 'Protected'
+                    ELSE 'Common'
+                END as status,
+                'plants' as category,
+                p.morphology,
+                p.habitat,
+                p.distribution_description,
+                p.usage_info,
+                p.protection_level,
+                p.endangered_level,
+                p.notes,
+                '植物界' as kingdom,
+                c.phylum as phylum,
+                c.clazz as clazz,
+                c.order_name as order_name,
+                c.family as family,
+                c.genus as genus,
+                p.create_time
+            FROM bio_plants p
+            LEFT JOIN bio_classification c ON p.genus_id = c.id
+            WHERE p.deleted = 0 AND p.displayed = 1 AND COALESCE(NULLIF(SUBSTRING_INDEX(p.image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.whole_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.flower_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.fruit_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.leaf_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.stem_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.root_image_url, ',', 1), ''), NULLIF(SUBSTRING_INDEX(p.community_image_url, ',', 1), '')) IS NOT NULL
+        ) t
+        ORDER BY RAND()
+        LIMIT #{limit}
+    </select>
+
+    <!-- 查询物种总数 -->
+    <select id="selectCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM (
+            <if test="reqVO.type == null">
+                SELECT a.animal_id as id
+                FROM bio_animals a
+                LEFT JOIN bio_classification c ON a.genus_id = c.id
+                WHERE a.deleted = 0 AND a.displayed = 1
+                <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                    AND (a.chinese_name LIKE CONCAT('%', #{reqVO.keyword}, '%') OR a.species_name_latin LIKE CONCAT('%', #{reqVO.keyword}, '%'))
+                </if>
+                <if test="reqVO.protectedOnly != null and reqVO.protectedOnly == true">
+                    AND (a.protection_level IS NOT NULL OR a.endangered_level IS NOT NULL)
+                </if>
+                <if test="reqVO.category != null and reqVO.category != ''">
+                    AND (
+                        (#{reqVO.category} = 'birds' AND (c.clazz LIKE '%鸟纲%' OR c.clazz = 'Aves'))
+                        OR (#{reqVO.category} = 'mammals' AND (c.clazz LIKE '%哺乳纲%' OR c.clazz = 'Mammalia'))
+                        OR (#{reqVO.category} = 'amphibians' AND (c.clazz LIKE '%两栖纲%' OR c.clazz = 'Amphibia'))
+                        OR (#{reqVO.category} = 'insects' AND (c.clazz LIKE '%昆虫纲%' OR c.clazz = 'Insecta'))
+                    )
+                </if>
+                
+                UNION ALL
+                
+                SELECT p.plant_id as id
+                FROM bio_plants p
+                WHERE p.deleted = 0 AND p.displayed = 1
+                <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                    AND (p.chinese_name LIKE CONCAT('%', #{reqVO.keyword}, '%') OR p.species_name_latin LIKE CONCAT('%', #{reqVO.keyword}, '%'))
+                </if>
+                <if test="reqVO.protectedOnly != null and reqVO.protectedOnly == true">
+                    AND (p.protection_level IS NOT NULL OR p.endangered_level IS NOT NULL)
+                </if>
+                <if test="reqVO.category != null and reqVO.category != ''">
+                    AND #{reqVO.category} = 'plants'
+                </if>
+                
+                UNION ALL
+                
+                SELECT f.fungi_id as id
+                FROM bio_fungi f
+                WHERE f.deleted = 0 AND f.displayed = 1
+                <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                    AND (f.chinese_name LIKE CONCAT('%', #{reqVO.keyword}, '%') OR f.species_name_latin LIKE CONCAT('%', #{reqVO.keyword}, '%'))
+                </if>
+                <if test="reqVO.protectedOnly != null and reqVO.protectedOnly == true">
+                    AND (f.protection_level IS NOT NULL OR f.endangered_level IS NOT NULL)
+                </if>
+                <if test="reqVO.category != null and reqVO.category != ''">
+                    AND #{reqVO.category} = 'fungi'
+                </if>
+            </if>
+            <if test="reqVO.type == 'animal'">
+                SELECT a.animal_id as id
+                FROM bio_animals a
+                LEFT JOIN bio_classification c ON a.genus_id = c.id
+                WHERE a.deleted = 0 AND a.displayed = 1
+                <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                    AND (a.chinese_name LIKE CONCAT('%', #{reqVO.keyword}, '%') OR a.species_name_latin LIKE CONCAT('%', #{reqVO.keyword}, '%'))
+                </if>
+                <if test="reqVO.protectedOnly != null and reqVO.protectedOnly == true">
+                    AND (a.protection_level IS NOT NULL OR a.endangered_level IS NOT NULL)
+                </if>
+                <if test="reqVO.category != null and reqVO.category != ''">
+                    AND (
+                        (#{reqVO.category} = 'birds' AND (c.clazz LIKE '%鸟纲%' OR c.clazz = 'Aves'))
+                        OR (#{reqVO.category} = 'mammals' AND (c.clazz LIKE '%哺乳纲%' OR c.clazz = 'Mammalia'))
+                        OR (#{reqVO.category} = 'amphibians' AND (c.clazz LIKE '%两栖纲%' OR c.clazz = 'Amphibia'))
+                        OR (#{reqVO.category} = 'insects' AND (c.clazz LIKE '%昆虫纲%' OR c.clazz = 'Insecta'))
+                    )
+                </if>
+            </if>
+            <if test="reqVO.type == 'plant'">
+                SELECT plant_id as id
+                FROM bio_plants
+                WHERE deleted = 0 AND displayed = 1
+                <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                    AND (chinese_name LIKE CONCAT('%', #{reqVO.keyword}, '%') OR species_name_latin LIKE CONCAT('%', #{reqVO.keyword}, '%'))
+                </if>
+                <if test="reqVO.protectedOnly != null and reqVO.protectedOnly == true">
+                    AND (protection_level IS NOT NULL OR endangered_level IS NOT NULL)
+                </if>
+            </if>
+            <if test="reqVO.type == 'fungi'">
+                SELECT fungi_id as id
+                FROM bio_fungi
+                WHERE deleted = 0 AND displayed = 1
+                <if test="reqVO.keyword != null and reqVO.keyword != ''">
+                    AND (chinese_name LIKE CONCAT('%', #{reqVO.keyword}, '%') OR species_name_latin LIKE CONCAT('%', #{reqVO.keyword}, '%'))
+                </if>
+                <if test="reqVO.protectedOnly != null and reqVO.protectedOnly == true">
+                    AND (protection_level IS NOT NULL OR endangered_level IS NOT NULL)
+                </if>
+            </if>
+        ) t
+    </select>
+
+    <!-- 查询分类物种总数 -->
+    <select id="selectCountByCategory" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM (
+            <if test="reqVO.category == 'birds' or reqVO.category == 'mammals' or reqVO.category == 'amphibians' or reqVO.category == 'insects'">
+                SELECT a.animal_id as id
+                FROM bio_animals a
+                LEFT JOIN bio_classification c ON a.genus_id = c.id
+                WHERE a.deleted = 0 AND a.displayed = 1
+                AND (
+                    (#{reqVO.category} = 'birds' AND (c.clazz LIKE '%鸟纲%' OR c.clazz = 'Aves'))
+                    OR (#{reqVO.category} = 'mammals' AND (c.clazz LIKE '%哺乳纲%' OR c.clazz = 'Mammalia'))
+                    OR (#{reqVO.category} = 'amphibians' AND (c.clazz LIKE '%两栖纲%' OR c.clazz = 'Amphibia'))
+                    OR (#{reqVO.category} = 'insects' AND (c.clazz LIKE '%昆虫纲%' OR c.clazz = 'Insecta'))
+                )
+            </if>
+            <if test="reqVO.category == 'plants'">
+                SELECT plant_id as id
+                FROM bio_plants
+                WHERE deleted = 0 AND displayed = 1
+            </if>
+            <if test="reqVO.category == 'fungi'">
+                SELECT fungi_id as id
+                FROM bio_fungi
+                WHERE deleted = 0 AND displayed = 1
+            </if>
+        ) t
+    </select>
+
+    <!-- 查询物种的所有图片URL字段 -->
+    <select id="selectImagesById" resultType="java.util.HashMap">
+        <if test="type == 'animal'">
+            SELECT 
+                appearance_image_url,
+                head_image_url,
+                body_image_url,
+                habitat_image_url,
+                limps_image_url,
+                tail_image_url
+            FROM bio_animals
+            WHERE animal_id = #{id} AND deleted = 0
+        </if>
+        <if test="type == 'plant'">
+            SELECT 
+                image_url,
+                stem_image_url,
+                flower_image_url,
+                fruit_image_url,
+                leaf_image_url,
+                root_image_url,
+                whole_image_url,
+                community_image_url
+            FROM bio_plants
+            WHERE plant_id = #{id} AND deleted = 0
+        </if>
+        <if test="type == 'fungi'">
+            SELECT 
+                image_url
+            FROM bio_fungi
+            WHERE fungi_id = #{id} AND deleted = 0
+        </if>
+    </select>
+
+</mapper>

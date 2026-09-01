@@ -1,0 +1,118 @@
+# 保护优先级评估报告模板
+# 用于评估不同区域/物种的保护优先级
+
+name: conservation_priority_report
+version: "1.0"
+description: 保护优先级评估报告：基于多维度指标评估保护优先级
+
+# 使用虚拟智能体生成
+agent: report_generator
+
+# 传递给虚拟智能体的配置
+agent_config:
+  skill_chain:
+    - step: 1
+      skill: summary_analysis
+      output_as: overview
+      options:
+        max_words: 200
+        focus: overview
+
+    - step: 2
+      skill: ranking_analysis
+      output_as: priority_ranking
+      options:
+        top_n: 20
+        ranking_criteria: [richness, endemism, threat_level, conservation_status]
+
+    - step: 3
+      skill: distribution_analysis
+      output_as: threat_distribution
+      options:
+        show_top_n: 10
+        framework: threat_categories
+
+    - step: 4
+      skill: summary_analysis
+      output_as: action_plan
+      options:
+        focus: action_plan
+        priority_levels: [critical, high, medium, low]
+
+# 报告元数据
+metadata:
+  default_title: "保护优先级评估报告"
+  default_format: "markdown"
+  include_charts: true
+  chart_types: [bar, heatmap, radar]
+  export_formats: [markdown, html, pdf]
+
+# 报告章节结构
+sections:
+  - id: overview
+    title: "评估概述"
+    order: 1
+    required: true
+
+  - id: priority_ranking
+    title: "优先级排名"
+    order: 2
+    required: true
+    subsections:
+      - id: species_richness
+        title: "物种丰富度"
+      - id: endemism
+        title: "特有种比例"
+      - id: threat_level
+        title: "受威胁程度"
+      - id: conservation_gap
+        title: "保护空缺"
+
+  - id: threat_distribution
+    title: "威胁因素分布"
+    order: 3
+    required: true
+
+  - id: action_plan
+    title: "保护行动计划"
+    order: 4
+    required: true
+    subsections:
+      - id: critical_actions
+        title: "紧急行动"
+      - id: resource_allocation
+        title: "资源分配建议"
+
+# 评估指标配置
+evaluation_metrics:
+  - id: species_richness
+    name: "物种丰富度"
+    weight: 0.3
+    formula: "count(species)"
+
+  - id: endemism_rate
+    name: "特有种比例"
+    weight: 0.25
+    formula: "count(endemic_species) / count(total_species)"
+
+  - id: threat_rate
+    name: "受威胁比例"
+    weight: 0.25
+    formula: "count(threatened_species) / count(total_species)"
+
+  - id: protection_gap
+    name: "保护空缺"
+    weight: 0.2
+    formula: "1 - (protected_area / suitable_habitat)"
+
+# 质量检查规则
+quality_checks:
+  - check: data_completeness
+    threshold: 0.9
+    description: 数据完整性检查（高要求）
+
+  - check: metrics_calculated
+    description: 所有评估指标已计算
+
+  - check: action_plan_specific
+    description: 行动计划具体可执行

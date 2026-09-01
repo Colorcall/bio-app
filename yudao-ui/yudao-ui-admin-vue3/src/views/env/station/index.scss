@@ -1,0 +1,62 @@
+.station-page {
+  min-height: 100vh;
+}
+
+.page-header {
+  margin-bottom: 20px;
+  padding: 20px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  border-radius: 8px;
+  color: #ffffff;
+}
+
+.page-header h2 {
+  margin: 0 0 8px 0;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.page-header p {
+  margin: 0;
+  font-size: 14px;
+  opacity: 0.9;
+}
+
+.action-toolbar .el-button {
+  border: none;
+  border-radius: 4px;
+  color: #ffffff;
+  font-weight: 500;
+}
+
+.action-toolbar .btn-add {
+  background-color: #4fa3ff;
+}
+.action-toolbar .btn-add:hover,
+.action-toolbar .btn-add:focus {
+  background-color: #3b8ce6;
+}
+
+.action-toolbar .btn-import,
+.action-toolbar .btn-export {
+  background-color: #7ac943;
+}
+.action-toolbar .btn-import:hover,
+.action-toolbar .btn-import:focus,
+.action-toolbar .btn-export:hover,
+.action-toolbar .btn-export:focus {
+  background-color: #69b235;
+}
+
+.action-toolbar .btn-batch-delete {
+  background-color: #ff9fa8;
+}
+.action-toolbar .btn-batch-delete:hover,
+.action-toolbar .btn-batch-delete:focus {
+  background-color: #f08b96;
+}
+
+:deep(.el-form-item__label) {
+  white-space: nowrap;
+}

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.iocoder.yudao.module.plant.dal.mysql.species.PlantSpeciesMapper">
+
+    <!-- 调用存储过程查找或创建植物物种（使用 Map 处理 OUT 参数） -->
+    <select id="findOrCreatePlant" statementType="CALLABLE" parameterType="map">
+        CALL FindOrCreatePlant(#{chineseName, mode=IN, jdbcType=VARCHAR},
+                                #{latinName, mode=IN, jdbcType=VARCHAR},
+                                #{plantId, mode=OUT, jdbcType=BIGINT})
+    </select>
+
+    <!-- 根据ID获取植物物种详细信息 -->
+    <select id="getPlantSpeciesDetailById" resultType="cn.iocoder.yudao.module.plant.controller.admin.species.vo.PlantSpeciesDetailRespVO">
+        SELECT 
+            p.PlantID as id,
+            p.PlantID as plantId,
+            p.ChineseName as chineseName,
+            p.SpeciesNameLatin as latinName,
+            p.Alias as alias,
+            p.Morphology as morphology,
+            p.Habitat as habitat,
+            p.DistributionDescription as distributionDescription,
+            p.`Usage` as `usage`,
+            p.ProtectionLevel as protectionLevel,
+            p.Notes as notes,
+            g.GenusNameChinese as genus,
+            f.FamilyNameChinese as family,
+            o.OrderNameChinese as `order`,
+            c.ClassNameChinese as clazz,
+            ph.PhylumNameChinese as phylum,
+            k.KingdomNameChinese as kingdom
+        FROM Plants p
+        LEFT JOIN Genus g ON p.GenusID = g.GenusID
+        LEFT JOIN Family f ON g.FamilyID = f.FamilyID
+        LEFT JOIN `Order` o ON f.OrderID = o.OrderID
+        LEFT JOIN Class c ON o.ClassID = c.ClassID
+        LEFT JOIN Phylum ph ON c.PhylumID = ph.PhylumID
+        LEFT JOIN Kingdom k ON ph.KingdomID = k.KingdomID
+        WHERE p.PlantID = #{id}
+    </select>
+
+</mapper>

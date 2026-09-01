@@ -1,0 +1,79 @@
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "esnext",
+    "moduleResolution": "node",
+    "jsx": "preserve",
+    "strict": true,
+    "noImplicitAny": false, 
+    "sourceMap": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "lib": ["esnext", "dom"],
+    "baseUrl": "./",
+    "paths": {
+      // most specific first to ensure stubs win over the broad @/* alias
+      // keep plant api types real
+      "@/api/plant/types": ["src/api/plant/types.ts"],
+
+      // allow plant views
+      "@/views/plant/*": ["src/views/plant/*"],
+      // stub all other views
+      "@/views/*": ["src/types/empty-module.d.ts"],
+      "@/views/webgis/mapview/index.vue": ["src/types/empty-module.d.ts"],
+
+      // stub shared app modules not needed for focused check
+      "@/layout/*": ["src/types/empty-module.d.ts"],
+      "@/plugins/*": ["src/types/empty-module.d.ts"],
+      "@/router/*": ["src/types/empty-module.d.ts"],
+      "@/store/*": ["src/types/empty-module.d.ts"],
+      "@/utils/*": ["src/types/empty-module.d.ts"],
+      "@/components/*": ["src/types/empty-module.d.ts"],
+      "@/config/*": ["src/types/empty-module.d.ts"],
+      "@/hooks/*": ["src/types/empty-module.d.ts"],
+
+      // force plant API modules to use shims instead of real implementations
+      "@/api/plant/monitor/herb": ["src/types/empty-module.d.ts"],
+      "@/api/plant/monitor/shrub": ["src/types/empty-module.d.ts"],
+      "@/api/plant/monitor/tree": ["src/types/empty-module.d.ts"],
+      "@/api/plant/monitor/template": ["src/types/empty-module.d.ts"],
+      "@/api/plant/monitor/image": ["src/types/empty-module.d.ts"],
+      "@/api/plant/quadrat": ["src/types/empty-module.d.ts"],
+      "@/api/plant/bio/plant": ["src/types/empty-module.d.ts"],
+      "@/api/plant/site": ["src/types/empty-module.d.ts"],
+      "@/api/system/user": ["src/types/empty-module.d.ts"],
+      "@/api/system/user/*": ["src/types/empty-module.d.ts"],
+      "@/api/system/user/index": ["src/types/empty-module.d.ts"],
+      "@/api/system/*": ["src/types/empty-module.d.ts"],
+      "@/components/Dialog": ["src/types/empty-module.d.ts"],
+
+      // broad alias last
+      "@/*": ["src/*"]
+    },
+    "skipLibCheck": true,
+    "types": ["vite/client", "node"],
+    "outDir": "target"
+  },
+  "files": [
+    "src/views/plant/monitor/components/PlantMonitorForm.vue",
+    "src/views/plant/monitor/herb/HerbMonitorDetail.vue",
+    "src/views/plant/monitor/herb/HerbMonitorForm.vue",
+    "src/views/plant/monitor/herb/HerbMonitorImport.vue",
+    "src/views/plant/monitor/herb/index.vue",
+    "src/views/plant/monitor/shrub/ShrubMonitorDetail.vue",
+    "src/views/plant/monitor/shrub/ShrubMonitorImport.vue",
+    "src/views/plant/monitor/shrub/index.vue",
+    "src/views/plant/monitor/tree/TreeMonitorDetail.vue",
+    "src/views/plant/monitor/tree/TreeMonitorImport.vue",
+    "src/views/plant/monitor/tree/index.vue",
+    // exclude real API implementations from focused check; rely on shims instead
+    "src/api/plant/site.d.ts",
+    "src/api/plant/types.ts",
+    "src/types/plant-check-shims.d.ts"
+  ],
+  "vueCompilerOptions": {
+    "skipTemplateCodegen": true,
+    "strictTemplates": false,
+    "experimentalDisableTemplateSupport": true
+  }
+}

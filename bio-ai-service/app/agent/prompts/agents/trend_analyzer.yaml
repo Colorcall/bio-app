@@ -1,0 +1,52 @@
+# 趋势分析虚拟智能体
+# 专注于时间序列/趋势分析的专家智能体
+
+name: trend_analyzer
+version: "1.0"
+description: 趋势分析虚拟智能体：专注于时间序列数据的深度趋势分析
+type: specialist
+orchestration_mode: sequential
+
+# 传递给技能的配置
+agent_config:
+  skill: trend_analysis
+  options:
+    include_growth_rate: true
+    include_seasonal_analysis: true
+    highlight_extremes: true
+
+# 趋势分析报告模板
+assembly_template: |
+  # 趋势分析报告
+
+  ## 总体趋势
+  {trend_summary}
+
+  ## 关键发现
+  {trend_insights}
+
+  ## 预测与建议
+  {trend_recommendations}
+
+  ---
+  趋势分析由 AI 生成 | 生物多样性监测系统
+
+# 质量检查规则
+quality_checks:
+  - check: min_data_points
+    min: 3
+    description: 至少需要 3 个数据点进行趋势分析
+
+  - check: trend_confidence
+    threshold: 0.5
+    description: 趋势置信度不低于 0.5
+
+# 输出配置
+output_config:
+  default_title: "趋势分析报告"
+  default_format: "markdown"
+  include_charts: true
+  chart_type: line
+  export_formats:
+    - markdown
+    - html

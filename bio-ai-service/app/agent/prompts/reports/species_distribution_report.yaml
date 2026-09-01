@@ -1,0 +1,101 @@
+# 物种分布分析报告模板
+# 用于生成物种分布和保护状况的专业分析报告
+
+name: species_distribution_report
+version: "1.0"
+description: 物种分布分析报告：分析物种分布格局、保护状况及威胁因素
+
+# 使用虚拟智能体生成
+agent: report_generator
+
+# 传递给虚拟智能体的配置
+agent_config:
+  skill_chain:
+    - step: 1
+      skill: summary_analysis
+      output_as: executive_summary
+      options:
+        max_words: 300
+        focus: key_findings
+
+    - step: 2
+      skill: distribution_analysis
+      output_as: distribution_analysis
+      framework: DPSIR
+      options:
+        show_top_n: 5
+
+    - step: 3
+      skill: ranking_analysis
+      output_as: ranking_analysis
+      options:
+        top_n: 10
+
+    - step: 4
+      skill: summary_analysis
+      output_as: recommendations
+      options:
+        focus: recommendations
+        priority_levels: [immediate, short_term, long_term]
+
+# 报告元数据
+metadata:
+  default_title: "物种分布分析报告"
+  default_format: "markdown"
+  include_charts: true
+  chart_types: [bar, pie, map]
+  export_formats: [markdown, html, pdf]
+
+# 报告章节结构
+sections:
+  - id: executive_summary
+    title: "执行摘要"
+    order: 1
+    required: true
+
+  - id: distribution_analysis
+    title: "分布格局"
+    order: 2
+    required: true
+    subsections:
+      - id: drivers
+        title: "驱动力分析"
+      - id: pressures
+        title: "压力因素"
+      - id: state
+        title: "当前状况"
+      - id: impacts
+        title: "影响评估"
+      - id: responses
+        title: "响应措施"
+
+  - id: ranking_analysis
+    title: "优先级排名"
+    order: 3
+    required: true
+
+  - id: recommendations
+    title: "保护建议"
+    order: 4
+    required: true
+    subsections:
+      - id: immediate
+        title: "紧急措施"
+      - id: short_term
+        title: "短期计划"
+      - id: long_term
+        title: "长期规划"
+
+# 质量检查规则
+quality_checks:
+  - check: data_completeness
+    threshold: 0.8
+    description: 数据完整性检查
+
+  - check: insight_count
+    min: 3
+    description: 至少生成 3 条有效洞察
+
+  - check: recommendation_actionable
+    min: 1
+    description: 至少包含 1 条可操作的建议

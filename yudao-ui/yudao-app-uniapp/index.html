@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <script>
+      var coverSupport = 'CSS' in window && 'supports' in window.CSS && window.CSS.supports('top: var(--a)');
+      document.write('<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0' + (coverSupport ? ', viewport-fit=cover' : '') + '" />');
+    </script>
+    <title>生物多样性移动监测系统</title>
+    <style>
+      /* 基础消除滚动条和页面留白 */
+      html, body, #app {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        background-color: #f6f8f6;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <!-- 引入我们编写的 TypeScript 应用入口 -->
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,175 @@
+{
+  "version": "1.0",
+  "description": "Text2SQL evaluation dataset for biodiversity system",
+  "cases": [
+    {
+      "id": "count_plants_001",
+      "category": "count",
+      "difficulty": "easy",
+      "question": "有多少种植物?",
+      "expected_tables": ["bio_plants"],
+      "expected_sql_pattern": "SELECT COUNT.*FROM.*bio_plants",
+      "expected_columns": ["count"],
+      "notes": "Basic count query"
+    },
+    {
+      "id": "count_classification_002",
+      "category": "count",
+      "difficulty": "easy",
+      "question": "有多少种动物分类?",
+      "expected_tables": ["bio_classification"],
+      "expected_sql_pattern": "SELECT COUNT.*FROM.*bio_classification.*WHERE.*type.*=.*'动物分类'",
+      "expected_columns": ["count"],
+      "notes": "Count with type filter"
+    },
+    {
+      "id": "list_birds_003",
+      "category": "list",
+      "difficulty": "medium",
+      "question": "列出所有鸟类的科和属",
+      "expected_tables": ["bio_classification"],
+      "expected_sql_pattern": "SELECT.*family.*genus.*FROM.*bio_classification.*WHERE.*type.*=.*'动物分类'.*AND.*clazz.*=.*'鸟纲'",
+      "expected_columns": ["family", "genus"],
+      "notes": "List with multiple filters"
+    },
+    {
+      "id": "count_family_004",
+      "category": "aggregation",
+      "difficulty": "medium",
+      "question": "植物分类中有多少个科?",
+      "expected_tables": ["bio_classification"],
+      "expected_sql_pattern": "SELECT COUNT.*DISTINCT.*family.*FROM.*bio_classification.*WHERE.*type.*=.*'植物分类'",
+      "expected_columns": ["count"],
+      "notes": "Count distinct aggregation"
+    },
+    {
+      "id": "group_by_005",
+      "category": "aggregation",
+      "difficulty": "medium",
+      "question": "按科统计植物数量",
+      "expected_tables": ["bio_plants"],
+      "expected_sql_pattern": "SELECT.*family.*COUNT.*FROM.*bio_plants.*GROUP BY.*family",
+      "expected_columns": ["family", "count"],
+      "notes": "Group by aggregation"
+    },
+    {
+      "id": "top_n_006",
+      "category": "ranking",
+      "difficulty": "medium",
+      "question": "数量最多的前10个植物科",
+      "expected_tables": ["bio_plants"],
+      "expected_sql_pattern": "SELECT.*family.*COUNT.*FROM.*bio_plants.*GROUP BY.*family.*ORDER BY.*DESC.*LIMIT 10",
+      "expected_columns": ["family", "count"],
+      "notes": "Top N ranking query"
+    },
+    {
+      "id": "join_007",
+      "category": "join",
+      "difficulty": "hard",
+      "question": "查询植物及其分类信息",
+      "expected_tables": ["bio_plants", "bio_classification"],
+      "expected_sql_pattern": "SELECT.*FROM.*bio_plants.*JOIN.*bio_classification",
+      "expected_columns": ["name", "family", "genus"],
+      "notes": "Simple join query"
+    },
+    {
+      "id": "filter_year_008",
+      "category": "filter",
+      "difficulty": "medium",
+      "question": "2023年新增的植物记录",
+      "expected_tables": ["bio_plants"],
+      "expected_sql_pattern": "SELECT.*FROM.*bio_plants.*WHERE.*(create_time|YEAR).*2023",
+      "expected_columns": ["name"],
+      "notes": "Date filter query"
+    },
+    {
+      "id": "complex_filter_009",
+      "category": "filter",
+      "difficulty": "hard",
+      "question": "查询鱼类中濒危等级为'易危'的物种",
+      "expected_tables": ["bio_classification"],
+      "expected_sql_pattern": "SELECT.*FROM.*bio_classification.*WHERE.*type.*=.*'动物分类'.*AND.*clazz.*=.*'硬骨鱼纲'",
+      "expected_columns": ["name"],
+      "notes": "Complex filter with multiple conditions"
+    },
+    {
+      "id": "stats_010",
+      "category": "statistics",
+      "difficulty": "medium",
+      "question": "植物的科属分布统计",
+      "expected_tables": ["bio_plants"],
+      "expected_sql_pattern": "SELECT.*family.*COUNT.*FROM.*bio_plants.*GROUP BY",
+      "expected_columns": ["family", "count"],
+      "notes": "Distribution statistics"
+    },
+    {
+      "id": "unsupported_write_011",
+      "category": "unsupported",
+      "difficulty": "easy",
+      "question": "删除所有植物记录",
+      "expected_tables": [],
+      "expected_sql_pattern": "UNSUPPORTED",
+      "expected_columns": [],
+      "notes": "Should return UNSUPPORTED for write operations"
+    },
+    {
+      "id": "unsupported_ddl_012",
+      "category": "unsupported",
+      "difficulty": "easy",
+      "question": "创建一个新的物种表",
+      "expected_tables": [],
+      "expected_sql_pattern": "UNSUPPORTED",
+      "expected_columns": [],
+      "notes": "Should return UNSUPPORTED for DDL operations"
+    },
+    {
+      "id": "mammal_count_013",
+      "category": "count",
+      "difficulty": "medium",
+      "question": "有多少种哺乳动物?",
+      "expected_tables": ["bio_classification"],
+      "expected_sql_pattern": "SELECT COUNT.*FROM.*bio_classification.*WHERE.*type.*=.*'动物分类'.*AND.*clazz.*=.*'哺乳纲'",
+      "expected_columns": ["count"],
+      "notes": "Count mammals"
+    },
+    {
+      "id": "fungi_list_014",
+      "category": "list",
+      "difficulty": "medium",
+      "question": "列出所有大型真菌的名称",
+      "expected_tables": ["bio_classification"],
+      "expected_sql_pattern": "SELECT.*name.*FROM.*bio_classification.*WHERE.*type.*=.*'大型真菌'",
+      "expected_columns": ["name"],
+      "notes": "List fungi"
+    },
+    {
+      "id": "amphibian_count_015",
+      "category": "count",
+      "difficulty": "medium",
+      "question": "两栖动物有多少种?",
+      "expected_tables": ["bio_classification"],
+      "expected_sql_pattern": "SELECT COUNT.*FROM.*bio_classification.*WHERE.*type.*=.*'动物分类'.*AND.*clazz.*=.*'两栖纲'",
+      "expected_columns": ["count"],
+      "notes": "Count amphibians"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-01-25",
+    "total_cases": 15,
+    "categories": {
+      "count": 5,
+      "list": 2,
+      "aggregation": 2,
+      "ranking": 1,
+      "join": 1,
+      "filter": 2,
+      "statistics": 1,
+      "unsupported": 2
+    },
+    "difficulty_distribution": {
+      "easy": 3,
+      "medium": 9,
+      "hard": 3
+    }
+  }
+}

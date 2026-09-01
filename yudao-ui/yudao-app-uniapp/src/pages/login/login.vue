@@ -1,0 +1,336 @@
+<template>
+  <view class="login-container">
+    <!-- 顶部生态绿渐变背景与虚化光晕 -->
+    <view class="header-bg">
+      <view class="circle circle-1"></view>
+      <view class="circle circle-2"></view>
+    </view>
+
+    <!-- 登录卡片 (毛玻璃质感) -->
+    <view class="login-card card-panel">
+      <view class="logo-area">
+        <view class="logo-icon">🌿</view>
+        <text class="logo-title">生物多样性移动监测</text>
+        <text class="logo-subtitle">Biodiversity Mobile Monitoring</text>
+      </view>
+
+      <view class="form-area">
+        <!-- 1. 机构/多租户选择 -->
+        <view class="input-item">
+          <text class="input-label">所属监测机构 (多租户)</text>
+          <picker :value="tenantIndex" :range="tenantNames" @change="onTenantChange">
+            <view class="picker-selector">
+              <text class="picker-text">{{ selectedTenant ? selectedTenant.name : '请选择调查机构...' }}</text>
+              <text class="arrow">▼</text>
+            </view>
+          </picker>
+        </view>
+
+        <!-- 2. 账号 -->
+        <view class="input-item">
+          <text class="input-label">调查员账号</text>
+          <input type="text" v-model="form.username" placeholder="请输入系统登录账号" placeholder-style="color:#aaa" class="form-input" />
+        </view>
+
+        <!-- 3. 密码 -->
+        <view class="input-item">
+          <text class="input-label">登录密码</text>
+          <input type="password" v-model="form.password" placeholder="请输入密码" placeholder-style="color:#aaa" class="form-input" />
+        </view>
+
+        <!-- 进入系统按钮 -->
+        <button class="login-btn" hover-class="btn-hover" @click="handleLogin" :loading="loading">
+          安全登录
+        </button>
+      </view>
+    </view>
+    
+    <!-- 底部版权或技术支持 -->
+    <text class="footer-text">生物多样性现场监测管理平台 (v1.0.0)</text>
+  </view>
+</template>
+
+<script lang="ts">
+import { defineComponent, ref, onMounted } from 'vue';
+import { useAuthStore } from '@/store/auth';
+import { request } from '@/utils/request';
+
+export default defineComponent({
+  name: 'Login',
+  setup() {
+    const authStore = useAuthStore();
+    const loading = ref(false);
+    
+    const form = ref({
+      username: '',
+      password: ''
+    });
+
+    // 真实多租户列表（来自后端 /system/tenant/simple-list，@PermitAll 公开接口）
+    const tenants = ref<Array<{ id: number; name: string; logo?: string }>>([]);
+    const tenantNames = ref<string[]>([]);
+    const tenantIndex = ref(0);
+    const selectedTenant = ref<{ id: number; name: string } | null>(null);
+    const tenantLoading = ref(false);
+
+    const loadTenants = async () => {
+      tenantLoading.value = true;
+      try {
+        const list = await request.get<Array<{ id: number; name: string; logo?: string }>>(
+          '/system/tenant/simple-list'
+        );
+        tenants.value = Array.isArray(list) ? list : [];
+        tenantNames.value = tenants.value.map(t => t.name);
+        if (tenants.value.length > 0) {
+          selectedTenant.value = tenants.value[0];
+          authStore.setTenants(tenants.value);
+          authStore.setTenantId(selectedTenant.value.id);
+        } else {
+          selectedTenant.value = null;
+          uni.showToast({ title: '后端未配置可用租户', icon: 'none' });
+        }
+      } catch (e) {
+        console.error('加载租户列表失败:', e);
+        tenants.value = [];
+        tenantNames.value = [];
+        selectedTenant.value = null;
+      } finally {
+        tenantLoading.value = false;
+      }
+    };
+
+    onMounted(() => {
+      loadTenants();
+      // 预填默认演示账号密码方便现场演示
+      form.value.username = 'admin';
+      form.value.password = 'admin123';
+    });
+
+    const onTenantChange = (e: any) => {
+      const idx = e.detail.value;
+      tenantIndex.value = idx;
+      selectedTenant.value = tenants.value[idx];
+      authStore.setTenantId(selectedTenant.value.id);
+    };
+
+    const handleLogin = async () => {
+      if (!form.value.username || !form.value.password) {
+        uni.showToast({
+          title: '请输入账号和密码',
+          icon: 'none'
+        });
+        return;
+      }
+
+      loading.value = true;
+      try {
+        // 1. 发起账号密码登录请求
+        const data = await request.post('/system/auth/login', {
+          username: form.value.username,
+          password: form.value.password
+        });
+
+        // 保存登录凭证
+        authStore.setToken(data.accessToken, data.refreshToken);
+        
+        // 2. 发起获取用户权限及详情请求
+        const profile = await request.get('/system/auth/get-permission-info');
+        authStore.setUserInfo({
+          id: profile.user.id,
+          nickname: profile.user.nickname,
+          avatar: profile.user.avatar,
+          username: profile.user.username,
+          roles: profile.roles
+        });
+
+        uni.showToast({
+          title: '登录验证成功',
+          icon: 'success'
+        });
+
+        // 3. 延时跳转至首页，保证动画平滑
+        setTimeout(() => {
+          uni.reLaunch({
+            url: '/pages/index/index'
+          });
+        }, 1200);
+      } catch (err) {
+        console.error('登录失败详情:', err);
+      } finally {
+        loading.value = false;
+      }
+    };
+
+    return {
+      form,
+      loading,
+      tenants,
+      tenantNames,
+      tenantIndex,
+      selectedTenant,
+      onTenantChange,
+      handleLogin
+    };
+  }
+});
+</script>
+
+<style scoped>
+.login-container {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: #e8e8e8;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+.header-bg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+.circle {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(90px);
+}
+
+.circle-1 {
+  width: 450rpx;
+  height: 450rpx;
+  background-color: rgba(46, 125, 50, 0.22);
+  top: -80rpx;
+  right: -60rpx;
+}
+
+.circle-2 {
+  width: 550rpx;
+  height: 550rpx;
+  background-color: rgba(129, 199, 132, 0.18);
+  bottom: -120rpx;
+  left: -80rpx;
+}
+
+.login-card {
+  position: relative;
+  z-index: 2;
+  width: 640rpx;
+  border-radius: 32rpx;
+  padding: 60rpx 40rpx;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(20px);
+  border: 1rpx solid rgba(255, 255, 255, 0.4);
+  box-shadow: 0 20rpx 50rpx rgba(0, 0, 0, 0.05);
+}
+
+.logo-area {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 50rpx;
+}
+
+.logo-icon {
+  font-size: 80rpx;
+  margin-bottom: 12rpx;
+}
+
+.logo-title {
+  font-size: 38rpx;
+  font-weight: 700;
+  color: #2e7d32;
+  letter-spacing: 2rpx;
+}
+
+.logo-subtitle {
+  font-size: 20rpx;
+  color: #7f8c8d;
+  margin-top: 8rpx;
+  text-transform: uppercase;
+  letter-spacing: 1rpx;
+}
+
+.form-area {
+  display: flex;
+  flex-direction: column;
+}
+
+.input-item {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 30rpx;
+}
+
+.input-label {
+  font-size: 24rpx;
+  color: #555;
+  margin-bottom: 12rpx;
+  font-weight: 500;
+}
+
+.picker-selector {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 84rpx;
+  background-color: rgba(255, 255, 255, 0.95);
+  border: 1rpx solid rgba(46, 125, 50, 0.15);
+  border-radius: 16rpx;
+  padding: 0 24rpx;
+}
+
+.picker-text {
+  font-size: 28rpx;
+  color: #2c3e50;
+}
+
+.arrow {
+  font-size: 20rpx;
+  color: #2e7d32;
+}
+
+.form-input {
+  height: 84rpx;
+  background-color: rgba(255, 255, 255, 0.95);
+  border: 1rpx solid rgba(46, 125, 50, 0.15);
+  border-radius: 16rpx;
+  padding: 0 24rpx;
+  font-size: 28rpx;
+  color: #2c3e50;
+}
+
+.form-input:focus {
+  border-color: #2e7d32;
+}
+
+.login-btn {
+  height: 94rpx;
+  background: linear-gradient(135deg, #2e7d32, #43a047);
+  color: #ffffff;
+  font-size: 32rpx;
+  font-weight: 600;
+  border-radius: 20rpx;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-top: 24rpx;
+  border: none;
+  box-shadow: 0 10rpx 24rpx rgba(46, 125, 50, 0.15);
+}
+
+.footer-text {
+  position: relative;
+  z-index: 2;
+  margin-top: 40rpx;
+  font-size: 22rpx;
+  color: #7f8c8d;
+}
+</style>
