@@ -20,6 +20,10 @@
     </description>
     <url>https://github.com/YunaiV/ruoyi-vue-pro</url>
 
+    <properties>
+        <bio.server.finalName>${project.artifactId}</bio.server.finalName>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>cn.iocoder.boot</groupId>
@@ -199,11 +203,18 @@
             <version>1.5.5.Final</version>
         </dependency>
 
+        <!-- App 数据审核等 server 层单元测试 -->
+        <dependency>
+            <groupId>cn.iocoder.boot</groupId>
+            <artifactId>yudao-spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
     <build>
         <!-- 设置构建的 jar 包名 -->
-        <finalName>${project.artifactId}</finalName>
+        <finalName>${bio.server.finalName}</finalName>
         <plugins>
             <!-- 打包 -->
             <plugin>

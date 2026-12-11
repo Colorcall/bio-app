@@ -250,6 +250,9 @@ yudao:
   security:
     permit-all-urls:
       - /admin-api/mp/open/** # 微信公众号开放平台，微信回调接口，不需要登录
+      # These image endpoints validate signed-in users via short-lived tile tickets.
+      - /admin-api/webgis/geoserver/wms
+      - /admin-api/webgis/geoserver/legend
       - /admin-api/webgis/geoserver/** # GeoServer代理接口，允许匿名访问以支持WMS/WFS图层加载
       - /admin-api/portal/** # Portal公众展示API，允许匿名访问
       - /portal/** # Portal门户端API，允许匿名访问

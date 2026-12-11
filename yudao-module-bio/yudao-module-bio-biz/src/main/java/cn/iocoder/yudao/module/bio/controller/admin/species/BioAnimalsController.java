@@ -94,6 +94,13 @@ public class BioAnimalsController {
         return success(BioAnimalsConvert.INSTANCE.convertPage(pageResult));
     }
 
+    @GetMapping("/facets")
+    @Operation(summary = "获得动物名录分类及完整数量")
+    @PreAuthorize("@ss.hasPermission('bio:animals:query')")
+    public CommonResult<List<SpeciesCatalogFacetVO>> getAnimalsFacets(@Valid BioAnimalsPageReqVO req) {
+        return success(bioAnimalsService.getAnimalsFacets(req));
+    }
+
     @GetMapping("/export-excel")
     @Operation(summary = "导出动物信息 Excel")
     @PreAuthorize("@ss.hasPermission('bio:animals:export')")

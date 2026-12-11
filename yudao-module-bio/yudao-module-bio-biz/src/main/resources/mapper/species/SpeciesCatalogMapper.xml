@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.iocoder.yudao.module.bio.dal.mysql.species.SpeciesCatalogMapper">
+    <sql id="Phylum">COALESCE(NULLIF(TRIM(c1.phylum), ''), NULLIF(TRIM(c2.phylum), ''), NULLIF(TRIM(c3.phylum), ''), NULLIF(TRIM(c4.phylum), ''), NULLIF(TRIM(c5.phylum), ''), NULLIF(TRIM(c6.phylum), ''))</sql>
+    <sql id="Class">COALESCE(NULLIF(TRIM(c1.clazz), ''), NULLIF(TRIM(c2.clazz), ''), NULLIF(TRIM(c3.clazz), ''), NULLIF(TRIM(c4.clazz), ''), NULLIF(TRIM(c5.clazz), ''), NULLIF(TRIM(c6.clazz), ''))</sql>
+    <sql id="Order">COALESCE(NULLIF(TRIM(c1.order_name), ''), NULLIF(TRIM(c2.order_name), ''), NULLIF(TRIM(c3.order_name), ''), NULLIF(TRIM(c4.order_name), ''), NULLIF(TRIM(c5.order_name), ''), NULLIF(TRIM(c6.order_name), ''))</sql>
+    <sql id="Family">COALESCE(NULLIF(TRIM(c1.family), ''), NULLIF(TRIM(c2.family), ''), NULLIF(TRIM(c3.family), ''), NULLIF(TRIM(c4.family), ''), NULLIF(TRIM(c5.family), ''), NULLIF(TRIM(c6.family), ''))</sql>
+    <sql id="Genus">COALESCE(NULLIF(TRIM(c1.genus), ''), NULLIF(TRIM(c2.genus), ''), NULLIF(TRIM(c3.genus), ''), NULLIF(TRIM(c4.genus), ''), NULLIF(TRIM(c5.genus), ''), NULLIF(TRIM(c6.genus), ''))</sql>
+    <sql id="Incomplete">CASE WHEN <include refid="Phylum"/> IS NULL OR <include refid="Class"/> IS NULL OR <include refid="Order"/> IS NULL OR <include refid="Family"/> IS NULL OR <include refid="Genus"/> IS NULL THEN 1 ELSE 0 END</sql>
+    <sql id="Joins">
+        LEFT JOIN bio_classification c1 ON s.genus_id = c1.id AND c1.deleted = 0 AND c1.tenant_id = #{tenantId}
+        LEFT JOIN bio_classification c2 ON c1.parent_id = c2.id AND c2.deleted = 0 AND c2.tenant_id = #{tenantId}
+        LEFT JOIN bio_classification c3 ON c2.parent_id = c3.id AND c3.deleted = 0 AND c3.tenant_id = #{tenantId}
+        LEFT JOIN bio_classification c4 ON c3.parent_id = c4.id AND c4.deleted = 0 AND c4.tenant_id = #{tenantId}
+        LEFT JOIN bio_classification c5 ON c4.parent_id = c5.id AND c5.deleted = 0 AND c5.tenant_id = #{tenantId}
+        LEFT JOIN bio_classification c6 ON c5.parent_id = c6.id AND c6.deleted = 0 AND c6.tenant_id = #{tenantId}
+    </sql>
+    <sql id="Metadata">
+        <include refid="Phylum"/> AS phylum_name, COALESCE(c5.sort, 0) AS phylum_sort,
+        <include refid="Class"/> AS class_name, COALESCE(c4.sort, 0) AS class_sort,
+        <include refid="Order"/> AS order_name, COALESCE(c3.sort, 0) AS order_sort,
+        <include refid="Family"/> AS family_name, COALESCE(c2.sort, 0) AS family_sort,
+        <include refid="Genus"/> AS genus_name, COALESCE(c1.sort, 0) AS genus_sort,
+        <include refid="Incomplete"/> AS classification_incomplete
+    </sql>
+    <sql id="Filters">
+        WHERE s.deleted = 0 AND s.tenant_id = #{tenantId}
+        <if test="req.keyword != null and req.keyword != ''">
+            AND (s.chinese_name LIKE CONCAT('%', #{req.keyword}, '%')
+                OR s.species_name_latin LIKE CONCAT('%', #{req.keyword}, '%')
+                OR s.alias LIKE CONCAT('%', #{req.keyword}, '%'))
+        </if>
+        <if test="req.chineseName != null and req.chineseName != ''">AND s.chinese_name LIKE CONCAT('%', #{req.chineseName}, '%')</if>
+        <if test="req.speciesNameLatin != null and req.speciesNameLatin != ''">AND s.species_name_latin LIKE CONCAT('%', #{req.speciesNameLatin}, '%')</if>
+        <if test="req.alias != null and req.alias != ''">AND s.alias LIKE CONCAT('%', #{req.alias}, '%')</if>
+        <if test="req.genusId != null">AND s.genus_id = #{req.genusId}</if>
+        <if test="req.displayed != null">AND s.displayed = #{req.displayed}</if>
+        <if test="req.protectionLevel != null and req.protectionLevel != ''">AND s.protection_level = #{req.protectionLevel}</if>
+        <if test="req.endangeredLevel != null and req.endangeredLevel != ''">AND s.endangered_level = #{req.endangeredLevel}</if>
+        <if test="req.phylumName != null and req.phylumName != ''">AND <include refid="Phylum"/> = #{req.phylumName}</if>
+        <if test="req.className != null and req.className != ''">AND <include refid="Class"/> = #{req.className}</if>
+        <if test="req.orderName != null and req.orderName != ''">AND <include refid="Order"/> = #{req.orderName}</if>
+        <if test="req.familyName != null and req.familyName != ''">AND <include refid="Family"/> = #{req.familyName}</if>
+        <if test="req.genusName != null and req.genusName != ''">AND <include refid="Genus"/> = #{req.genusName}</if>
+        <if test="req.unclassified != null">AND <include refid="Incomplete"/> = <choose><when test="req.unclassified">1</when><otherwise>0</otherwise></choose></if>
+        <if test="req.createTime != null and req.createTime.length > 0 and req.createTime[0] != null">AND s.create_time &gt;= #{req.createTime[0]}</if>
+        <if test="req.createTime != null and req.createTime.length > 1 and req.createTime[1] != null">AND s.create_time &lt;= #{req.createTime[1]}</if>
+    </sql>
+    <sql id="CatalogOrder">
+        ORDER BY classification_incomplete ASC,
+        phylum_sort ASC, phylum_name ASC,
+        class_sort ASC, class_name ASC,
+        order_sort ASC, order_name ASC,
+        family_sort ASC, family_name ASC,
+        genus_sort ASC, genus_name ASC,
+    </sql>
+    <select id="selectAnimals" resultType="cn.iocoder.yudao.module.bio.dal.dataobject.species.BioAnimalsDO">
+        SELECT s.*, <include refid="Metadata"/> FROM bio_animals s
+        <include refid="Joins"/><include refid="Filters"/><include refid="CatalogOrder"/>
+        <if test="req.imageFirst != null and req.imageFirst">CASE WHEN COALESCE(NULLIF(TRIM(s.appearance_image_url), ''), NULLIF(TRIM(s.head_image_url), ''), NULLIF(TRIM(s.body_image_url), ''), NULLIF(TRIM(s.habitat_image_url), ''), NULLIF(TRIM(s.limps_image_url), ''), NULLIF(TRIM(s.tail_image_url), '')) IS NULL THEN 1 ELSE 0 END ASC,</if>
+        s.chinese_name ASC, s.species_name_latin ASC, s.animal_id ASC
+        <if test="req.pageSize != -1">LIMIT #{req.pageSize} OFFSET #{offset}</if>
+    </select>
+    <select id="selectPlants" resultType="cn.iocoder.yudao.module.bio.dal.dataobject.species.BioPlantsDO">
+        SELECT s.*, <include refid="Metadata"/> FROM bio_plants s
+        <include refid="Joins"/><include refid="Filters"/><include refid="CatalogOrder"/>
+        <if test="req.imageFirst != null and req.imageFirst">CASE WHEN COALESCE(NULLIF(TRIM(s.whole_image_url), ''), NULLIF(TRIM(s.community_image_url), ''), NULLIF(TRIM(s.leaf_image_url), ''), NULLIF(TRIM(s.flower_image_url), ''), NULLIF(TRIM(s.fruit_image_url), ''), NULLIF(TRIM(s.stem_image_url), ''), NULLIF(TRIM(s.root_image_url), '')) IS NULL THEN 1 ELSE 0 END ASC,</if>
+        s.chinese_name ASC, s.species_name_latin ASC, s.plant_id ASC
+        <if test="req.pageSize != -1">LIMIT #{req.pageSize} OFFSET #{offset}</if>
+    </select>
+    <sql id="Table"><choose><when test="kind == 'animal'">bio_animals</when><otherwise>bio_plants</otherwise></choose></sql>
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM <include refid="Table"/> s <include refid="Joins"/><include refid="Filters"/>
+    </select>
+    <select id="facets" resultType="cn.iocoder.yudao.module.bio.controller.admin.species.vo.SpeciesCatalogFacetVO">
+        SELECT s.genus_id,
+        MIN(<include refid="Phylum"/>) AS phylum_name, MIN(COALESCE(c5.sort, 0)) AS phylum_sort,
+        MIN(<include refid="Class"/>) AS class_name, MIN(COALESCE(c4.sort, 0)) AS class_sort,
+        MIN(<include refid="Order"/>) AS order_name, MIN(COALESCE(c3.sort, 0)) AS order_sort,
+        MIN(<include refid="Family"/>) AS family_name, MIN(COALESCE(c2.sort, 0)) AS family_sort,
+        MIN(<include refid="Genus"/>) AS genus_name, MIN(COALESCE(c1.sort, 0)) AS genus_sort,
+        MIN(<include refid="Incomplete"/>) AS classification_incomplete, COUNT(*) AS count
+        FROM <include refid="Table"/> s <include refid="Joins"/><include refid="Filters"/>
+        GROUP BY s.genus_id <include refid="CatalogOrder"/> s.genus_id ASC
+    </select>
+</mapper>

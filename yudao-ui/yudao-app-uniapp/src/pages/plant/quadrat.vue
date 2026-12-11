@@ -10,11 +10,16 @@
     </view>
 
     <!-- 样方列表 -->
+    <view v-if="referenceDate || referenceError || draftAvailable" class="local-reference">
+      <text v-if="referenceDate">离线资料 · {{ new Date(referenceDate).toLocaleDateString() }}</text>
+      <text v-if="referenceError" @click="fetchList">{{ referenceError }} · 重试</text>
+      <button v-if="draftAvailable" size="mini" @click="restoreDraft">继续填写草稿</button>
+    </view>
     <scroll-view scroll-y class="list-scroll">
       <view v-if="loading" class="loading-box"><text>加载中...</text></view>
       <view v-else-if="list.length === 0" class="empty-box">
         <text class="empty-icon">📭</text>
-        <text class="empty-text">该样地暂无样方，请点击下方按钮创建</text>
+        <text class="empty-text">该样地暂无已审核样方，请点击下方按钮提交</text>
       </view>
       <view v-else>
         <view class="quad-card" v-for="item in list" :key="item.id">
@@ -98,7 +103,8 @@
         </view>
         <view class="modal-footer">
           <button class="btn-cancel" @click="showModal = false">取消</button>
-          <button class="btn-submit" @click="handleCreate">保存</button>
+          <button size="mini" :disabled="submitting || savingDraft" @click="saveDraft">保存草稿</button>
+          <button class="btn-submit" :loading="submitting" :disabled="submitting" @click="handleCreate">提交审核</button>
         </view>
       </view>
     </view>
@@ -107,7 +113,10 @@
 
 <script lang="ts">
 import { defineComponent, ref, computed, onMounted } from 'vue';
-import { request } from '@/utils/request';
+import { newSubmissionId, notifyReviewSaved, saveForReview } from '@/utils/offline';
+import { accountScope } from '@/utils/account-scope';
+import { useSurveyDraft } from '@/utils/survey-draft';
+import { quadratReferences } from '@/utils/offline-reference';
 
 interface QuadratItem {
   id: number;
@@ -125,6 +134,7 @@ export default defineComponent({
   name: 'PlantQuadrat',
   setup() {
     const loading = ref(false);
+    const submitting = ref(false);
     const showModal = ref(false);
     const list = ref<QuadratItem[]>([]);
     const searchQuery = ref('');
@@ -135,6 +145,13 @@ export default defineComponent({
     const form = ref({
       type: 1, name: '', code: '', length: '', width: '', description: ''
     });
+
+    const owner = accountScope();
+    const referenceDate = ref(0), referenceError = ref('');
+    const draft = useSurveyDraft(owner, () => 'plant:quadrat:' + siteId.value,
+      () => `/pages/plant/quadrat?siteId=${siteId.value}&siteName=${encodeURIComponent(siteName.value)}&siteCode=${encodeURIComponent(siteCode.value)}`,
+      () => '植物样方 · ' + (form.value.name || '未命名样方'),
+      () => form.value, data => { form.value = data; showModal.value = true; });
 
     const filteredList = computed(() => {
       if (!searchQuery.value) return list.value;
@@ -159,16 +176,12 @@ export default defineComponent({
       if (!siteId.value) return;
       loading.value = true;
       try {
-        const data = await request.get('/plant/quadrat/list-by-site', { siteId: siteId.value });
-        if (data && Array.isArray(data)) {
-          list.value = data.map((q: any) => ({
-            id: q.id, name: q.name, code: q.code, type: q.type,
-            length: q.length, width: q.width, area: q.area || (q.length * q.width),
-            siteId: q.siteId, description: q.description
-          }));
-        }
-      } catch (e) {
-        console.log('获取样方列表失败', e);
+        const result = await quadratReferences(siteId.value);
+        list.value = result.data as typeof list.value;
+        referenceDate.value = result.savedAt;
+        referenceError.value = '';
+      } catch (e: any) {
+        referenceError.value = e?.message || '资料未加载，请检查网络';
       } finally {
         loading.value = false;
       }
@@ -180,29 +193,42 @@ export default defineComponent({
     };
 
     const handleCreate = async () => {
+      if (submitting.value || draft.saving.value) return;
       if (!form.value.name || !form.value.code || !form.value.length || !form.value.width) {
         uni.showToast({ title: '名称、编码、长宽必填', icon: 'none' });
         return;
       }
       const l = parseFloat(form.value.length);
       const w = parseFloat(form.value.width);
-      try {
-        await request.post('/plant/quadrat/create', {
-          name: form.value.name,
-          code: form.value.code,
-          type: form.value.type,
-          length: l,
-          width: w,
-          area: l * w,
-          siteId: siteId.value,
-          description: form.value.description || undefined
-        });
-        uni.showToast({ title: '创建成功', icon: 'success' });
-        showModal.value = false;
-        fetchList();
-      } catch (e) {
-        uni.showToast({ title: '创建失败', icon: 'none' });
+      if (!Number.isFinite(l) || !Number.isFinite(w) || l <= 0 || w <= 0) {
+        uni.showToast({ title: '样方长宽必须为大于0的数字', icon: 'none' }); return;
       }
+      const payload = {
+        name: form.value.name,
+        code: form.value.code,
+        type: form.value.type,
+        length: l,
+        width: w,
+        area: l * w,
+        siteId: siteId.value,
+        description: form.value.description || undefined
+      };
+      submitting.value = true;
+      try {
+        const offlineRecord = {
+          module: 'plant' as const,
+          apiType: 'quadrat',
+          title: `植物样方 · ${payload.name}`,
+          subtitle: `${siteName.value || siteCode.value} | ${payload.code}`,
+          payload
+        };
+        notifyReviewSaved(await saveForReview(offlineRecord, owner, draft.clientRecordId.value));
+        draft.clearUsedDraft();
+        draft.clientRecordId.value = newSubmissionId();
+        showModal.value = false;
+      } catch (e: any) {
+        uni.showToast({ title: e?.message || '提交失败', icon: 'none' });
+      } finally { submitting.value = false; }
     };
 
     onMounted(() => {
@@ -212,15 +238,21 @@ export default defineComponent({
       siteId.value = parseInt(opts.siteId) || 0;
       siteName.value = decodeURIComponent(opts.siteName || '');
       siteCode.value = decodeURIComponent(opts.siteCode || '');
+      draft.initialize(opts.resume === '1');
       fetchList();
     });
 
-    return { loading, showModal, list, searchQuery, filteredList, siteName, siteCode, form, computedArea, getTypeName, openModal, handleCreate };
+    return { referenceDate, referenceError, fetchList, draftAvailable: draft.available,
+      savingDraft: draft.saving, saveDraft: draft.save, restoreDraft: draft.restore, loading, submitting, showModal, list, searchQuery, filteredList, siteName, siteCode, form, computedArea, getTypeName, openModal, handleCreate };
   }
 });
 </script>
 
 <style scoped>
+.local-reference { padding: 12rpx 24rpx; font-size: 24rpx; color: #47644f; }
+.local-reference text { display: block; }
+.local-reference button { margin: 8rpx 0; }
+
 .page-root { display: flex; flex-direction: column; height: 100vh; background: #f7fbfa; }
 
 /* 顶部 Banner */

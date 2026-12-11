@@ -1,0 +1,26 @@
+page {
+  --field-brand: #27664b;
+  --field-brand-dark: #193f30;
+  --field-bg: #f4f6f2;
+  --field-surface: #ffffff;
+  --field-ink: #213b2f;
+  --field-muted: #6b7d72;
+  --field-border: #e1e8df;
+  --field-soft: #eaf2e8;
+}
+.field-page { background: var(--field-bg); color: var(--field-ink); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif; }
+.field-card { background: var(--field-surface); border: 1px solid var(--field-border); border-radius: 24rpx; padding: 28rpx; box-sizing: border-box; }
+.field-heading { font-size: 32rpx; font-weight: 700; color: var(--field-ink); }
+.field-caption { color: var(--field-muted); font-size: 24rpx; line-height: 1.6; }
+.field-primary { background: var(--field-brand); color: #fff; border-radius: 18rpx; font-size: 28rpx; font-weight: 600; min-height: 88rpx; }
+.field-primary::after { border: 0; }
+.field-primary[disabled] { background: #d8e2d9; color: #788a7e; }
+.field-status { display: inline-flex; align-items: center; padding: 6rpx 16rpx; border-radius: 10rpx; font-size: 22rpx; background: #edf2ed; color: #52695a; white-space: nowrap; }
+.field-status.pending { background: #fff2dc; color: #956021; }
+.field-status.approved { background: #e8f3eb; color: #27664b; }
+.field-status.rejected { background: #fbece7; color: #a64f39; }
+.field-error { display: block; color: #a34d38; font-size: 24rpx; line-height: 1.6; margin-top: 10rpx; }
+.field-empty { padding: 40rpx 24rpx; text-align: center; color: var(--field-muted); font-size: 26rpx; line-height: 1.7; }
+.field-kicker { display: block; color: #65806d; font-size: 21rpx; letter-spacing: 3rpx; font-weight: 600; }
+.field-section-head { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; margin: 36rpx 0 18rpx; }
+.field-link { color: var(--field-brand); font-size: 25rpx; padding: 10rpx 0; }

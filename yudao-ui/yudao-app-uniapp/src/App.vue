@@ -15,6 +15,11 @@ export default defineComponent({
 </script>
 
 <style>
+@import './styles/field-theme.css';
+/* #ifdef H5 */
+/* Map controls and spatial previews sit above ordinary page content. */
+uni-modal, uni-toast { z-index: 10000 !important; }
+/* #endif */
 /* 全局公共样式 */
 page {
   background-color: #f6f8f6;

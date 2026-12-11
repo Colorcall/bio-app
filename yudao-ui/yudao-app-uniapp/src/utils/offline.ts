@@ -1,37 +1,28 @@
-/**
- * 离线采集主线工具
- *
- * 设计目标：野外无网络时，把采集数据本地暂存；联网后一键批量同步到后端。
- *
- * 存储分层（跨端）：
- * - App（APP-PLUS）：使用 plus.sqlite 持久化到本地 SQLite 数据库（断电/重启不丢）；
- * - H5 / 小程序：plus 不可用，降级到 uni Storage（JSON 数组）。
- * 两种实现对上层暴露统一的 Promise 异步 API。
- *
- * 一条离线记录结构 OfflineRecord：
- * - localId   本地唯一ID
- * - module    业务模块：'animal' | 'plant'
- * - apiType   细分类型：'bird' | 'mammal' | ...（用于同步时路由到对应接口）
- * - title     列表展示标题
- * - subtitle  列表展示副标题（地点/时间等）
- * - payload   提交后端的完整业务数据（含主子表）
- * - createdAt 创建时间戳
- * - status    'pending' 待同步
- */
-
 import { fileApi } from '@/api/infra/file';
-import { birdMonitorApi } from '@/api/animal/bird-monitor';
-import { mammalMonitorApi } from '@/api/animal/mammal-monitor';
+import { appSubmissionApi, type SubmissionModuleType } from '@/api/app/submission';
+import { normalizeAnimalPayload } from '@/utils/animal-payload';
 
-export interface OfflineRecord {
-  localId: string;
-  module: 'animal' | 'plant';
+import { accountScope, assertAccountScope, requireAccountScope } from '@/utils/account-scope';
+import { RequestBusinessError } from '@/utils/request';
+
+interface SubmissionInput {
+  module: 'animal' | 'plant' | 'environment';
   apiType: string;
   title: string;
   subtitle: string;
   payload: any;
+}
+
+export interface OfflineRecord extends SubmissionInput {
+  localId: string;
+  owner: string;
   createdAt: number;
-  status: 'pending';
+  status: 'pending' | 'failed';
+  error?: string;
+  lastAttempt?: number;
+  awaitingReceipt?: boolean;
+  attachmentsTotal: number;
+  attachmentsUploaded: number;
 }
 
 const STORAGE_KEY = 'offline_records';
@@ -82,20 +73,19 @@ function sqlEscape(v: any): string {
   return `'${String(v).replace(/'/g, "''")}'`;
 }
 
-async function ensureTable(): Promise<void> {
-  await sqlOpen();
-  await sqlExec(
-    `CREATE TABLE IF NOT EXISTS offline_records (
-      localId TEXT PRIMARY KEY,
-      module TEXT,
-      apiType TEXT,
-      title TEXT,
-      subtitle TEXT,
-      payload TEXT,
-      createdAt INTEGER,
-      status TEXT
-    )`
-  );
+let databaseReady: Promise<void> | undefined;
+function ensureTable() {
+  databaseReady ??= (async () => {
+    await sqlOpen();
+    await sqlExec(`CREATE TABLE IF NOT EXISTS offline_records_v2 (
+      owner TEXT NOT NULL, localId TEXT NOT NULL, record TEXT NOT NULL,
+      PRIMARY KEY (owner, localId)
+    )`);
+  })().catch(error => {
+    databaseReady = undefined;
+    throw error;
+  });
+  return databaseReady;
 }
 // #endif
 
@@ -104,9 +94,12 @@ async function ensureTable(): Promise<void> {
 function readStorage(): OfflineRecord[] {
   try {
     const raw = uni.getStorageSync(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const records = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(records)) throw new Error('Invalid offline records');
+    return records;
   } catch (e) {
-    return [];
+    // 不能将读取失败当成空队列，否则下一次写入会覆盖原来的暂存数据。
+    throw new Error('本地暂存读取失败，原数据未改动，请勿清理浏览器数据。');
   }
 }
 
@@ -117,97 +110,51 @@ function writeStorage(list: OfflineRecord[]): void {
 
 // ==================== 统一对外 API ====================
 
-/** 生成本地唯一ID */
-function genLocalId(): string {
-  return 'L' + Date.now() + Math.floor(Math.random() * 1000);
+export function newSubmissionId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const random = () => Math.random().toString(36).slice(2).padEnd(10, '0');
+  return `L${Date.now().toString(36)}-${random()}-${random()}-${random()}`;
 }
 
-/** 新增一条离线记录 */
-export async function addOfflineRecord(
-  rec: Omit<OfflineRecord, 'localId' | 'createdAt' | 'status'>
-): Promise<void> {
-  const full: OfflineRecord = {
-    ...rec,
-    localId: genLocalId(),
-    createdAt: Date.now(),
-    status: 'pending'
+/** 保存完整快照；H5 blob 地址本身不是照片，刷新后会失效。 */
+export async function persistentPayload<T>(payload: T): Promise<T> {
+  const copy = JSON.parse(JSON.stringify(payload));
+  const walk = async (value: any): Promise<any> => {
+    if (Array.isArray(value)) return Promise.all(value.map(walk));
+    if (value && typeof value === 'object') {
+      for (const key of Object.keys(value)) value[key] = await walk(value[key]);
+      return value;
+    }
+    // #ifdef H5
+    if (typeof value === 'string' && value.startsWith('blob:')) {
+      try {
+        const response = await fetch(value);
+        if (!response.ok) throw new Error('Cannot read attachment');
+        const blob = await response.blob();
+        if (blob.size > 8 * 1024 * 1024) throw new Error('附件超过 8 MB，请压缩后重新选择。');
+        return await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error('附件读取失败'));
+          reader.readAsDataURL(blob);
+        });
+      } catch (error: any) {
+        throw new Error(`附件无法暂存，请重新选择照片或录音。${error?.message || ''}`);
+      }
+    }
+    // #endif
+    // #ifndef H5
+    if (isLocalFile(value) && !String(value).startsWith('_doc/')) {
+      return new Promise<string>((resolve, reject) => uni.saveFile({
+        tempFilePath: value, success: result => resolve(result.savedFilePath),
+        fail: () => reject(new Error('附件持久保存失败，请保留表单并重试。'))
+      }));
+    }
+    // #endif
+    return value;
   };
-  // #ifdef APP-PLUS
-  await ensureTable();
-  await sqlExec(
-    `INSERT INTO offline_records (localId, module, apiType, title, subtitle, payload, createdAt, status)
-     VALUES (${sqlEscape(full.localId)}, ${sqlEscape(full.module)}, ${sqlEscape(full.apiType)},
-             ${sqlEscape(full.title)}, ${sqlEscape(full.subtitle)}, ${sqlEscape(JSON.stringify(full.payload))},
-             ${full.createdAt}, ${sqlEscape(full.status)})`
-  );
-  return;
-  // #endif
-  // #ifndef APP-PLUS
-  const list = readStorage();
-  list.unshift(full);
-  writeStorage(list);
-  // #endif
+  return walk(copy);
 }
-
-/** 获取全部离线记录（按时间倒序） */
-export async function getOfflineRecords(): Promise<OfflineRecord[]> {
-  // #ifdef APP-PLUS
-  await ensureTable();
-  const rows = await sqlSelect('SELECT * FROM offline_records ORDER BY createdAt DESC');
-  return rows.map((r: any) => ({
-    localId: r.localId,
-    module: r.module,
-    apiType: r.apiType,
-    title: r.title,
-    subtitle: r.subtitle,
-    payload: r.payload ? JSON.parse(r.payload) : {},
-    createdAt: Number(r.createdAt),
-    status: r.status
-  }));
-  // #endif
-  // #ifndef APP-PLUS
-  return readStorage();
-  // #endif
-}
-
-/** 获取待同步数量 */
-export async function getOfflineCount(): Promise<number> {
-  // #ifdef APP-PLUS
-  await ensureTable();
-  const rows = await sqlSelect('SELECT COUNT(*) AS cnt FROM offline_records');
-  return rows.length ? Number(rows[0].cnt) : 0;
-  // #endif
-  // #ifndef APP-PLUS
-  return readStorage().length;
-  // #endif
-}
-
-/** 删除一条离线记录 */
-export async function removeOfflineRecord(localId: string): Promise<void> {
-  // #ifdef APP-PLUS
-  await ensureTable();
-  await sqlExec(`DELETE FROM offline_records WHERE localId = ${sqlEscape(localId)}`);
-  return;
-  // #endif
-  // #ifndef APP-PLUS
-  const list = readStorage().filter((r) => r.localId !== localId);
-  writeStorage(list);
-  // #endif
-}
-
-/** 清空全部离线记录 */
-export async function clearOfflineRecords(): Promise<void> {
-  // #ifdef APP-PLUS
-  await ensureTable();
-  await sqlExec('DELETE FROM offline_records');
-  return;
-  // #endif
-  // #ifndef APP-PLUS
-  writeStorage([]);
-  // #endif
-}
-
-// ==================== 同步逻辑 ====================
 
 function isLocalFile(path: any): boolean {
   return (
@@ -216,69 +163,264 @@ function isLocalFile(path: any): boolean {
     (path.startsWith('http://tmp') ||
       path.startsWith('file://') ||
       path.startsWith('wxfile://') ||
+      path.startsWith('content://') ||
       path.startsWith('blob:') ||
+      path.startsWith('data:') ||
       path.startsWith('_doc/'))
   );
 }
 
-/** 同步前把 payload 中的本地文件上传，替换为可访问的 URL */
-async function uploadLocalFilesInPayload(payload: any): Promise<void> {
+function attachmentCount(payload: unknown): number {
+  if (isLocalFile(payload)) return 1;
+  if (!payload || typeof payload !== 'object') return 0;
+  return Object.values(payload).reduce((count, value) => count + attachmentCount(value), 0);
+}
+
+const moduleTypes: Record<SubmissionInput['module'], Record<string, SubmissionModuleType>> = {
+  animal: {
+    bird: 'ANIMAL_BIRD', mammal: 'ANIMAL_MAMMAL', fish: 'ANIMAL_FISH',
+    amphibian: 'ANIMAL_AMPHIBIAN', reptile: 'ANIMAL_REPTILE', nest: 'ANIMAL_NEST',
+    'nest-record': 'ANIMAL_NEST_RECORD', 'epidemic-record': 'ANIMAL_EPIDEMIC_RECORD'
+  },
+  plant: { 'monitor-site': 'PLANT_SITE', quadrat: 'PLANT_QUADRAT', 'monitor-record': 'PLANT_MONITOR' },
+  environment: {
+    meteorology: 'ENV_METEOROLOGY', hydrology: 'ENV_HYDROLOGY',
+    'water-quality': 'ENV_WATER_QUALITY', station: 'ENV_STATION'
+  }
+};
+
+async function storeRecord(record: OfflineRecord): Promise<void> {
+  assertAccountScope(record.owner);
+  // #ifdef APP-PLUS
+  await ensureTable();
+  assertAccountScope(record.owner);
+  await sqlExec(`INSERT OR REPLACE INTO offline_records_v2 (owner, localId, record)
+    VALUES (${sqlEscape(record.owner)}, ${sqlEscape(record.localId)}, ${sqlEscape(JSON.stringify(record))})`);
+  // #endif
+  // #ifndef APP-PLUS
+  const list = readStorage();
+  const index = list.findIndex(item => item.owner === record.owner && item.localId === record.localId);
+  if (index < 0) list.unshift(record);
+  else list[index] = record;
+  writeStorage(list);
+  // #endif
+}
+
+async function scopedRecords(owner: string): Promise<OfflineRecord[]> {
+  assertAccountScope(owner);
+  // #ifdef APP-PLUS
+  await ensureTable();
+  assertAccountScope(owner);
+  const rows = await sqlSelect(`SELECT record FROM offline_records_v2 WHERE owner = ${sqlEscape(owner)}`);
+  assertAccountScope(owner);
+  return rows.map(row => JSON.parse(row.record)).sort((a, b) => b.createdAt - a.createdAt);
+  // #endif
+  // #ifndef APP-PLUS
+  return readStorage().filter(item => item.owner === owner);
+  // #endif
+}
+
+export async function getOfflineRecords(): Promise<OfflineRecord[]> {
+  const owner = accountScope();
+  return owner ? scopedRecords(owner) : [];
+}
+
+export async function hasUnassignedOfflineRecords(): Promise<boolean> {
+  const owner = accountScope();
+  if (!owner) return false;
+  // #ifdef APP-PLUS
+  await ensureTable();
+  const tables = await sqlSelect("SELECT name FROM sqlite_master WHERE type='table' AND name='offline_records'");
+  const rows = tables.length ? await sqlSelect('SELECT 1 AS found FROM offline_records LIMIT 1') : [];
+  assertAccountScope(owner);
+  return rows.length > 0;
+  // #endif
+  // #ifndef APP-PLUS
+  return readStorage().some(item => !item.owner);
+  // #endif
+}
+
+export async function getOfflineCount(): Promise<number> {
+  return (await getOfflineRecords()).length;
+}
+
+const syncing = new Set<string>();
+const syncKey = (owner: string, id: string) => owner + '/' + id;
+
+function assertEditable(record: OfflineRecord) {
+  if (syncing.has(syncKey(record.owner, record.localId))) throw new Error('正在同步，请稍后再修改。');
+  if (record.awaitingReceipt) throw new Error('请先同步确认此记录的提交结果。');
+}
+
+export async function updateOfflineRecord(
+  localId: string, changes: Pick<OfflineRecord, 'title' | 'subtitle' | 'payload'>
+): Promise<void> {
+  const owner = requireAccountScope();
+  const payload = await persistentPayload(changes.payload);
+  const record = (await scopedRecords(owner)).find(item => item.localId === localId);
+  if (!record) throw new Error('该暂存已同步或删除，请刷新列表。');
+  assertEditable(record);
+  const remaining = attachmentCount(payload);
+  const uploaded = Math.max(0, record.attachmentsUploaded
+    - Math.max(0, remaining - attachmentCount(record.payload)));
+  await storeRecord({ ...record, ...changes, payload, status: 'pending', error: undefined,
+    attachmentsTotal: uploaded + remaining, attachmentsUploaded: uploaded });
+}
+
+async function deleteRecord(owner: string, localId: string): Promise<void> {
+  assertAccountScope(owner);
+  // #ifdef APP-PLUS
+  await ensureTable();
+  assertAccountScope(owner);
+  await sqlExec(`DELETE FROM offline_records_v2 WHERE owner = ${sqlEscape(owner)} AND localId = ${sqlEscape(localId)}`);
+  // #endif
+  // #ifndef APP-PLUS
+  writeStorage(readStorage().filter(item => item.owner !== owner || item.localId !== localId));
+  // #endif
+}
+
+export async function removeOfflineRecord(localId: string): Promise<void> {
+  const owner = requireAccountScope();
+  const record = (await scopedRecords(owner)).find(item => item.localId === localId);
+  if (!record) return;
+  assertEditable(record);
+  await deleteRecord(owner, localId);
+}
+
+export async function clearOfflineRecords(): Promise<void> {
+  const owner = requireAccountScope();
+  const records = await scopedRecords(owner);
+  records.forEach(assertEditable);
+  for (const record of records) await deleteRecord(owner, record.localId);
+}
+
+export async function uploadLocalFilesInPayload(
+  payload: any, upload: (path: string) => Promise<string> = fileApi.uploadFile,
+  onUploaded?: () => Promise<void>
+): Promise<void> {
   if (!payload || typeof payload !== 'object') return;
-  const tasks: Promise<void>[] = [];
-  if (isLocalFile(payload.attachmentUrls)) {
-    tasks.push(fileApi.uploadFile(payload.attachmentUrls).then((url) => { payload.attachmentUrls = url; }));
-  }
-  const subTableKeys = ['surveyDetails', 'measurements', 'cameraTrapRecords', 'voiceprintRecords', 'monitorRecordSpeciess', 'mammalCameraTraps'];
-  subTableKeys.forEach((sk) => {
-    const rows = payload[sk];
-    if (Array.isArray(rows)) {
-      rows.forEach((row: any) => {
-        Object.keys(row).forEach((key) => {
-          if (isLocalFile(row[key])) {
-            tasks.push(fileApi.uploadFile(row[key]).then((url) => { row[key] = url; }));
-          }
-        });
-      });
-    }
-  });
-  await Promise.all(tasks);
-}
-
-/** 把单条离线记录提交到后端（按 module/apiType 路由） */
-async function pushRecord(rec: OfflineRecord): Promise<void> {
-  await uploadLocalFilesInPayload(rec.payload);
-  if (rec.module === 'animal') {
-    if (rec.apiType === 'bird') {
-      await birdMonitorApi.createBirdMonitor(rec.payload);
-      return;
-    }
-    if (rec.apiType === 'mammal') {
-      await mammalMonitorApi.createMammalMonitor(rec.payload);
-      return;
+  for (const key of Object.keys(payload)) {
+    const value = payload[key];
+    if (isLocalFile(value)) {
+      payload[key] = await upload(value);
+      if (onUploaded) await onUploaded();
+    } else if (value && typeof value === 'object') {
+      await uploadLocalFilesInPayload(value, upload, onUploaded);
     }
   }
-  throw new Error(`暂不支持的同步类型：${rec.module}/${rec.apiType}`);
 }
 
-export interface SyncResult {
+function errorText(error: any): string {
+  if (error instanceof Error) return error.message;
+  if (/timeout/i.test(error?.errMsg || '')) return '连接超时，请检查网络后重试';
+  return '网络连接失败，请恢复网络后重试';
+}
+
+export interface SyncProgress {
+  localId: string;
+  stage: 'attachments' | 'submission';
+  uploaded: number;
   total: number;
-  success: number;
-  failed: number;
-  errors: string[];
+}
+type ProgressHandler = (progress: SyncProgress) => void;
+
+async function pushRecord(record: OfflineRecord, onProgress?: ProgressHandler): Promise<void> {
+  const { owner, localId } = record;
+  const key = syncKey(owner, localId);
+  if (syncing.has(key)) throw new Error('此记录正在同步');
+  syncing.add(key);
+  try {
+    const moduleType = moduleTypes[record.module]?.[record.apiType];
+    if (!moduleType) throw new Error('该记录类型暂不支持同步');
+    record.lastAttempt = Date.now();
+    const progress = (stage: SyncProgress['stage']) => onProgress?.({
+      localId, stage, uploaded: record.attachmentsUploaded, total: record.attachmentsTotal
+    });
+    progress('attachments');
+    await uploadLocalFilesInPayload(record.payload, path => {
+      assertAccountScope(owner);
+      return fileApi.uploadFile(path);
+    }, async () => {
+      record.attachmentsUploaded++;
+      await storeRecord(record);
+      progress('attachments');
+    });
+    if (!record.awaitingReceipt) {
+      if (record.module === 'animal') record.payload = normalizeAnimalPayload(record.apiType, record.payload);
+      if (['ANIMAL_NEST', 'ANIMAL_NEST_RECORD', 'ANIMAL_EPIDEMIC_RECORD'].includes(moduleType)
+          && typeof record.payload.attachmentUrls === 'string' && record.payload.attachmentUrls) {
+        record.payload.attachmentUrls = [record.payload.attachmentUrls];
+      }
+      // Persist the submitted snapshot before sending it, including when the network appears healthy.
+      record.awaitingReceipt = true;
+      await storeRecord(record);
+    }
+    progress('submission');
+    assertAccountScope(owner);
+    await appSubmissionApi.create({
+      clientRecordId: localId,
+      moduleType,
+      bizTitle: record.title,
+      bizSummary: record.subtitle,
+      payload: record.payload
+    });
+    await deleteRecord(owner, localId);
+  } catch (error: any) {
+    if (error instanceof RequestBusinessError && error.code === 400) record.awaitingReceipt = false;
+    if (accountScope() === owner) {
+      record.status = 'failed';
+      record.error = errorText(error);
+      try { await storeRecord(record); } catch { /* Keep the last durable checkpoint. */ }
+    }
+    throw new Error(errorText(error));
+  } finally {
+    syncing.delete(key);
+  }
 }
 
-/** 一键同步全部待同步记录；成功的逐条删除，失败的保留在本地 */
-export async function syncOfflineRecords(): Promise<SyncResult> {
-  const records = await getOfflineRecords();
-  const result: SyncResult = { total: records.length, success: 0, failed: 0, errors: [] };
-  for (const rec of records) {
+export async function addOfflineRecord(input: SubmissionInput, owner = requireAccountScope(), localId = newSubmissionId()) {
+  let record = (await scopedRecords(owner)).find(item => item.localId === localId);
+  if (!record) {
+    const payload = await persistentPayload(input.payload);
+    record = { ...input, payload, localId, owner, createdAt: Date.now(), status: 'pending',
+      attachmentsTotal: attachmentCount(payload), attachmentsUploaded: 0 };
+    await storeRecord(record);
+  }
+  return record;
+}
+
+export async function saveForReview(input: SubmissionInput, owner: string, localId = newSubmissionId()) {
+  const record = await addOfflineRecord(input, owner, localId);
+  if (!await checkOnline() || owner !== accountScope()) return 'pending' as const;
+  try {
+    await pushRecord(record);
+    return 'submitted' as const;
+  } catch {
+    return 'failed' as const;
+  }
+}
+
+export function notifyReviewSaved(status: Awaited<ReturnType<typeof saveForReview>>): void {
+  const title = {
+    submitted: '已提交，等待管理端审核',
+    pending: '已离线暂存，联网后可同步',
+    failed: '已暂存，可在同步中心重试'
+  }[status];
+  uni.showToast({ title, icon: status === 'failed' ? 'none' : 'success' });
+}
+
+export async function syncOfflineRecords(localIds?: string[], onProgress?: ProgressHandler) {
+  const owner = requireAccountScope();
+  const records = (await scopedRecords(owner)).filter(record => !localIds || localIds.includes(record.localId));
+  const result = { total: records.length, success: 0, failed: 0, errors: [] as string[] };
+  for (const record of records) {
     try {
-      await pushRecord(rec);
-      await removeOfflineRecord(rec.localId);
+      assertAccountScope(owner);
+      await pushRecord(record, onProgress);
       result.success++;
-    } catch (e: any) {
+    } catch (error) {
       result.failed++;
-      result.errors.push(`${rec.title}：${e?.message || '同步失败'}`);
+      result.errors.push(`${record.title}：${errorText(error)}`);
     }
   }
   return result;
@@ -286,6 +428,10 @@ export async function syncOfflineRecords(): Promise<SyncResult> {
 
 /** 判断当前是否联网 */
 export function checkOnline(): Promise<boolean> {
+  // H5 的 connection.type 可能在断网后仍显示 Wi-Fi，优先检查浏览器离线状态。
+  // #ifdef H5
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(false);
+  // #endif
   return new Promise((resolve) => {
     uni.getNetworkType({
       success: (res) => resolve(res.networkType !== 'none'),

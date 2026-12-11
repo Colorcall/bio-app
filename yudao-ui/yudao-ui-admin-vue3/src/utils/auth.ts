@@ -63,49 +63,45 @@ export const removeLoginForm = () => {
 
 // ========== 租户相关 ==========
 
-/**
- * 获取租户ID，包含多重fallback机制
- * @returns 租户ID或默认值
- */
-export const getTenantId = () => {
-  // 首先从缓存获取
-  let tenantId = wsCache.get(CACHE_KEY.TenantId)
-  
-  if (tenantId) {
-    return tenantId
+/** Thrown before an authenticated request can be sent without tenant scope. */
+export class MissingTenantContextError extends Error {
+  constructor() {
+    super('租户上下文缺失，请重新登录后再试')
+    this.name = 'MissingTenantContextError'
   }
-  
-  // 从用户信息中尝试恢复
+}
+
+/**
+ * Read the tenant from the authenticated session only.
+ *
+ * The login form carries a tenant *name*, not an authoritative tenant ID, so
+ * it must never be used to infer tenant 1.  Callers that make authenticated
+ * requests should use requireTenantId() and fail closed when it is absent.
+ */
+export const getTenantId = (): string | undefined => {
+  const cachedTenantId = wsCache.get(CACHE_KEY.TenantId)
+  if (validateTenantId(cachedTenantId)) {
+    return String(cachedTenantId)
+  }
+
+  // Recover only from the cached authenticated user profile.
   try {
     const userInfo = wsCache.get(CACHE_KEY.USER)
-    if (userInfo && userInfo.tenantId) {
-      tenantId = userInfo.tenantId
-      // 恢复到缓存中
+    if (userInfo && validateTenantId(userInfo.tenantId)) {
+      const tenantId = String(userInfo.tenantId)
       setTenantId(tenantId)
-      console.log('从用户信息中恢复租户ID:', tenantId)
       return tenantId
     }
   } catch (error) {
     console.warn('从用户信息恢复租户ID失败:', error)
   }
-  
-  // 从登录表单中尝试恢复
-  try {
-    const loginForm = wsCache.get(CACHE_KEY.LoginForm)
-    if (loginForm && loginForm.tenantName) {
-      // 这里可以根据租户名称推断租户ID，暂时使用默认值
-      tenantId = '1'
-      setTenantId(tenantId)
-      console.log('从登录表单恢复租户ID:', tenantId)
-      return tenantId
-    }
-  } catch (error) {
-    console.warn('从登录表单恢复租户ID失败:', error)
-  }
-  
-  // 最后使用默认租户ID
-  tenantId = '1'
-  console.log('使用默认租户ID:', tenantId)
+
+  return undefined
+}
+
+export const requireTenantId = (): string => {
+  const tenantId = getTenantId()
+  if (!tenantId) throw new MissingTenantContextError()
   return tenantId
 }
 
@@ -144,17 +140,9 @@ export const validateTenantId = (tenantId: any): boolean => {
 }
 
 /**
- * 确保租户ID存在且有效，如果不存在则设置默认值
+ * 确保租户ID存在且有效；不再把缺失会话伪装成租户 1。
  * @returns 有效的租户ID
  */
 export const ensureTenantId = (): string => {
-  let tenantId = getTenantId()
-  
-  if (!validateTenantId(tenantId)) {
-    tenantId = '1'
-    setTenantId(tenantId, true)
-    console.log('租户ID无效，已设置默认值:', tenantId)
-  }
-  
-  return tenantId
+  return requireTenantId()
 }

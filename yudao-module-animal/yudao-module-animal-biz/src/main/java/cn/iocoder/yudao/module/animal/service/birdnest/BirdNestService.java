@@ -59,4 +59,15 @@ public interface BirdNestService {
      */
     List<BirdNestDO> getBirdNestList(BirdNestPageReqVO pageReqVO);
 
+    /**
+     * 根据鸟巢档案与单巢监测记录，自动刷新指定地点+年度的汇总统计。
+     *
+     * 由 {@code NestService} / {@code NestRecordService} 在明细数据变更后调用。
+     * 仅自动重算 总巢数/营巢数/营巢率/幼鸟数/巢均幼鸟，冬季补充等字段保留原有手填值。
+     *
+     * @param location    地点
+     * @param monitorYear 监测年度
+     */
+    void refreshStatistics(String location, Integer monitorYear);
+
 }

@@ -18,12 +18,19 @@
         <!-- 1. 机构/多租户选择 -->
         <view class="input-item">
           <text class="input-label">所属监测机构 (多租户)</text>
-          <picker :value="tenantIndex" :range="tenantNames" @change="onTenantChange">
+          <picker v-if="tenantNames.length > 0" :value="tenantIndex" :range="tenantNames" @change="onTenantChange">
             <view class="picker-selector">
               <text class="picker-text">{{ selectedTenant ? selectedTenant.name : '请选择调查机构...' }}</text>
               <text class="arrow">▼</text>
             </view>
           </picker>
+          <view v-else class="picker-selector picker-unavailable" @click="loadTenants">
+            <text class="picker-text picker-state">
+              {{ tenantLoading ? '正在加载调查机构...' : '机构列表加载失败' }}
+            </text>
+            <text v-if="!tenantLoading" class="retry-action">重试</text>
+          </view>
+          <text v-if="tenantError" class="input-hint">{{ tenantError }}</text>
         </view>
 
         <!-- 2. 账号 -->
@@ -72,9 +79,11 @@ export default defineComponent({
     const tenantIndex = ref(0);
     const selectedTenant = ref<{ id: number; name: string } | null>(null);
     const tenantLoading = ref(false);
+    const tenantError = ref('');
 
     const loadTenants = async () => {
       tenantLoading.value = true;
+      tenantError.value = '';
       try {
         const list = await request.get<Array<{ id: number; name: string; logo?: string }>>(
           '/system/tenant/simple-list'
@@ -82,18 +91,23 @@ export default defineComponent({
         tenants.value = Array.isArray(list) ? list : [];
         tenantNames.value = tenants.value.map(t => t.name);
         if (tenants.value.length > 0) {
-          selectedTenant.value = tenants.value[0];
+          const storedTenantIndex = tenants.value.findIndex(t => t.id === authStore.tenantId);
+          tenantIndex.value = storedTenantIndex >= 0 ? storedTenantIndex : 0;
+          selectedTenant.value = tenants.value[tenantIndex.value];
           authStore.setTenants(tenants.value);
           authStore.setTenantId(selectedTenant.value.id);
         } else {
           selectedTenant.value = null;
-          uni.showToast({ title: '后端未配置可用租户', icon: 'none' });
+          authStore.setTenantId(null);
+          tenantError.value = '后端未配置可用机构，请联系管理员';
         }
       } catch (e) {
         console.error('加载租户列表失败:', e);
         tenants.value = [];
         tenantNames.value = [];
         selectedTenant.value = null;
+        authStore.setTenantId(null);
+        tenantError.value = '无法连接后端服务，请确认服务已启动后重试';
       } finally {
         tenantLoading.value = false;
       }
@@ -101,19 +115,25 @@ export default defineComponent({
 
     onMounted(() => {
       loadTenants();
-      // 预填默认演示账号密码方便现场演示
-      form.value.username = 'admin';
-      form.value.password = 'admin123';
     });
 
     const onTenantChange = (e: any) => {
-      const idx = e.detail.value;
+      const idx = Number(e.detail.value);
+      const tenant = tenants.value[idx];
+      if (!tenant) return;
       tenantIndex.value = idx;
-      selectedTenant.value = tenants.value[idx];
-      authStore.setTenantId(selectedTenant.value.id);
+      selectedTenant.value = tenant;
+      authStore.setTenantId(tenant.id);
     };
 
     const handleLogin = async () => {
+      if (!selectedTenant.value) {
+        uni.showToast({
+          title: '请先加载并选择所属监测机构',
+          icon: 'none'
+        });
+        return;
+      }
       if (!form.value.username || !form.value.password) {
         uni.showToast({
           title: '请输入账号和密码',
@@ -168,6 +188,9 @@ export default defineComponent({
       tenantNames,
       tenantIndex,
       selectedTenant,
+      tenantLoading,
+      tenantError,
+      loadTenants,
       onTenantChange,
       handleLogin
     };
@@ -290,6 +313,30 @@ export default defineComponent({
 .picker-text {
   font-size: 28rpx;
   color: #2c3e50;
+}
+
+.picker-unavailable {
+  border-style: dashed;
+  cursor: pointer;
+}
+
+.picker-state {
+  color: #7f8c8d;
+}
+
+.retry-action {
+  flex-shrink: 0;
+  margin-left: 20rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #2e7d32;
+}
+
+.input-hint {
+  margin-top: 10rpx;
+  font-size: 22rpx;
+  line-height: 1.5;
+  color: #c0392b;
 }
 
 .arrow {

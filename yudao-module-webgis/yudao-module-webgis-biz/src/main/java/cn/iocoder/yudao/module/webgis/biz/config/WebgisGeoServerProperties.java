@@ -30,6 +30,17 @@ public class WebgisGeoServerProperties {
     private String password;
 
     /**
+     * Importer 专用管理用户名。为空时沿用当前 GeoServer 数据源账号。
+     * 建议仅通过环境变量注入，不要写入数据库或源码。
+     */
+    private String importerUsername;
+
+    /**
+     * Importer 专用管理密码。为空时沿用当前 GeoServer 数据源密码。
+     */
+    private String importerPassword;
+
+    /**
      * 连接超时时间（毫秒）
      */
     private Integer connectTimeoutMs = 5000;
@@ -38,4 +49,14 @@ public class WebgisGeoServerProperties {
      * 读取超时时间（毫秒）
      */
     private Integer readTimeoutMs = 15000;
+
+    /**
+     * Require opaque, short-lived tickets for browser WMS/legend image requests.
+     */
+    private boolean tileTicketEnabled = true;
+
+    /**
+     * Lifetime for an image ticket. Keep this aligned with no-store response headers.
+     */
+    private long tileTicketTtlSeconds = 300;
 }

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.bio.service.species;
 
+import cn.iocoder.yudao.module.bio.controller.admin.species.vo.SpeciesCatalogFacetVO;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bio.controller.admin.species.vo.BioPlantsCreateReqVO;
 import cn.iocoder.yudao.module.bio.controller.admin.species.vo.BioPlantsExportReqVO;
@@ -65,6 +66,8 @@ public interface BioPlantsService {
      * @return 植物信息分页
      */
     PageResult<BioPlantsDO> getPlantsPage(BioPlantsPageReqVO pageReqVO);
+
+    List<SpeciesCatalogFacetVO> getPlantsFacets(BioPlantsPageReqVO req);
 
     /**
      * 获得植物信息列表, 用于 Excel 导出

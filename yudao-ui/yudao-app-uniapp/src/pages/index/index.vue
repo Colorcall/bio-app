@@ -5,290 +5,13 @@
     <!-- 页面一：【监测调查】 (tab === 'survey') -->
     <!-- ========================================== -->
     <scroll-view scroll-y class="scroll-container" v-if="currentTab === 'survey'">
-      <view class="survey-page">
-        <!-- 顶部真实森林背景 + 毛玻璃流动渐变 -->
-        <view class="forest-hero" style="background-image: url('/static/images/site_bg.png');">
-          <view class="hero-overlay"></view>
-          
-          <view class="hero-content">
-            <view class="hero-header-row">
-              <view class="institution-box">
-                <text class="institution-name">{{ selectedTenantName }}</text>
-                <text class="badge-role">国家一级监测员</text>
-              </view>
-              <view class="network-badge glass-badge" :class="{ 'is-offline': !isOnline }">
-                <text class="dot"></text>
-                <text>{{ isOnline ? '在线' : '离线' }}</text>
-              </view>
-            </view>
-            
-            <!-- 核心问候与今日任务概览 -->
-            <view class="hero-welcome">
-              <text class="greet-text">你好，{{ userInfo?.nickname || '监测调查员' }}</text>
-              <text class="task-summary">今日预计巡检 3 块样地。祝野外调查顺利！</text>
-            </view>
-          </view>
-        </view>
-
-        <!-- 离线未同步警示小条 -->
-        <view class="sync-banner glass-card" v-if="offlineCount > 0" @click="switchTab('home')">
-          <view class="banner-left">
-            <uni-icons class="banner-icon" type="info-filled" size="18" color="#e65100" />
-            <text class="banner-text">您有 {{ offlineCount }} 条离线数据未同步</text>
-          </view>
-          <view class="banner-arrow">
-            <text>立即上传</text>
-            <uni-icons type="forward" size="14" color="#e65100" />
-          </view>
-        </view>
-
-        <!-- 主核心区 1：植物群落乔灌草三大独立入口 + 样地管理（同级） -->
-        <view class="main-section">
-          <text class="section-title">植物群落采集</text>
-          <view class="plant-channels">
-            
-            <!-- 1. 样地管理 -->
-            <view class="channel-card card-panel channel-quadrat" hover-class="btn-hover" @click="navigateToSite">
-              <view class="channel-left">
-                <view class="channel-icon-circle bg-indigo">📍</view>
-                <view class="channel-meta">
-                  <text class="channel-title">样地与样方管理</text>
-                  <text class="channel-desc">建立监测样地、创建调查样方</text>
-                </view>
-              </view>
-              <view class="channel-action">
-                <uni-icons class="right-arrow" type="right" size="16" color="#bdc3c7" />
-              </view>
-            </view>
-
-            <!-- 2. 乔木层通道 -->
-            <view class="channel-card card-panel channel-tree" hover-class="btn-hover" @click="navigateToRecordList(1)">
-              <view class="channel-left">
-                <view class="channel-icon-circle bg-red">🌲</view>
-                <view class="channel-meta">
-                  <text class="channel-title">乔木层监测</text>
-                  <text class="channel-desc">胸径、树高、冠幅、株数</text>
-                </view>
-              </view>
-              <view class="channel-action">
-                <text class="badge red-badge">建群种</text>
-                <uni-icons class="right-arrow" type="right" size="16" color="#bdc3c7" />
-              </view>
-            </view>
-
-            <!-- 3. 灌木层通道 -->
-            <view class="channel-card card-panel channel-shrub" hover-class="btn-hover" @click="navigateToRecordList(2)">
-              <view class="channel-left">
-                <view class="channel-icon-circle bg-orange">🌿</view>
-                <view class="channel-meta">
-                  <text class="channel-title">灌木层监测</text>
-                  <text class="channel-desc">株丛数、基径、盖度、高度</text>
-                </view>
-              </view>
-              <view class="channel-action">
-                <text class="badge orange-badge">伴生种</text>
-                <uni-icons class="right-arrow" type="right" size="16" color="#bdc3c7" />
-              </view>
-            </view>
-
-            <!-- 4. 草本层通道 -->
-            <view class="channel-card card-panel channel-herb" hover-class="btn-hover" @click="navigateToRecordList(3)">
-              <view class="channel-left">
-                <view class="channel-icon-circle bg-green">🌱</view>
-                <view class="channel-meta">
-                  <text class="channel-title">草本层监测</text>
-                  <text class="channel-desc">地被密度、覆被盖度、多度</text>
-                </view>
-              </view>
-              <view class="channel-action">
-                <text class="badge green-badge">地被层</text>
-                <uni-icons class="right-arrow" type="right" size="16" color="#bdc3c7" />
-              </view>
-            </view>
-
-          </view>
-        </view>
-
-        <!-- 主核心区 1.5：动物多样性监测 -->
-        <view class="main-section">
-          <text class="section-title">动物多样性监测</text>
-          
-          <view class="animal-grid">
-            <view class="animal-card card-panel" hover-class="btn-hover" @click="navigateToAnimal('bird')">
-              <view class="animal-icon bg-blue">🦅</view>
-              <view class="animal-info">
-                <text class="animal-name">鸟类</text>
-                <text class="animal-desc">样线/样点/网捕</text>
-              </view>
-            </view>
-            <view class="animal-card card-panel" hover-class="btn-hover" @click="navigateToAnimal('mammal')">
-              <view class="animal-icon bg-orange">🐅</view>
-              <view class="animal-info">
-                <text class="animal-name">兽类</text>
-                <text class="animal-desc">样线/相机</text>
-              </view>
-            </view>
-            <view class="animal-card card-panel" hover-class="btn-hover" @click="navigateToAnimal('fish')">
-              <view class="animal-icon bg-cyan">🐟</view>
-              <view class="animal-info">
-                <text class="animal-name">鱼类</text>
-                <text class="animal-desc">捕捞/eDNA</text>
-              </view>
-            </view>
-            <view class="animal-card card-panel" hover-class="btn-hover" @click="navigateToAnimal('amphibian')">
-              <view class="animal-icon bg-green">🐸</view>
-              <view class="animal-info">
-                <text class="animal-name">两栖动物</text>
-                <text class="animal-desc">常规/相机等</text>
-              </view>
-            </view>
-            <view class="animal-card card-panel" hover-class="btn-hover" @click="navigateToAnimal('reptile')">
-              <view class="animal-icon bg-teal">🦎</view>
-              <view class="animal-info">
-                <text class="animal-name">爬行动物</text>
-                <text class="animal-desc">常规/相机等</text>
-              </view>
-            </view>
-          </view>
-        </view>
-
-        <!-- 主核心区 2：AI智能识别与辅助模块 -->
-        <view class="main-section no-padding-bottom">
-          <text class="section-title">智能辅助工具</text>
-          
-          <view class="tool-grid">
-            <view class="tool-item card-panel" hover-class="btn-hover" @click="openAiScan">
-              <view class="tool-icon-box bg-purple">🤖</view>
-              <text class="tool-name">AI 物种识图</text>
-              <text class="tool-desc">拍照极速鉴定</text>
-            </view>
-            <view class="tool-item card-panel" hover-class="btn-hover" @click="showDevelopmentTip('智能环境传感器接入')">
-              <view class="tool-icon-box bg-cyan">📡</view>
-              <text class="tool-name">环境物联</text>
-              <text class="tool-desc">自动气象站接入</text>
-            </view>
-            <view class="tool-item card-panel" hover-class="btn-hover" @click="showDevelopmentTip('水质与物理环境监测')">
-              <view class="tool-icon-box bg-blue">💧</view>
-              <text class="tool-name">生境水质</text>
-              <text class="tool-desc">理化指标测定</text>
-            </view>
-            <view class="tool-item card-panel" hover-class="btn-hover" @click="showDevelopmentTip('离线GIS地图')">
-              <view class="tool-icon-box bg-teal">🗺️</view>
-              <text class="tool-name">离线GIS</text>
-              <text class="tool-desc">野外卫星地图</text>
-            </view>
-          </view>
-        </view>
-        
-        <!-- 占位垫底高度防止遮挡 -->
-        <view class="bottom-placeholder"></view>
-      </view>
+      <FieldSurveyHub />
     </scroll-view>
-
-    <!-- ========================================== -->
-    <!-- 页面一：【首页】 (tab === 'home') 概览 + 离线同步 -->
-    <!-- ========================================== -->
     <scroll-view scroll-y class="scroll-container" v-else-if="currentTab === 'home'">
-      <view class="home-page">
-        <!-- 渐变 Hero -->
-        <view class="home-hero2" style="background-image: url('/static/images/site_bg.png');">
-          <view class="hero-overlay"></view>
-          <view class="hero2-content">
-            <view class="hero2-top">
-              <view class="avatar2">🧑‍🌾</view>
-              <view class="hero2-meta">
-                <text class="hero2-greet">你好，{{ userInfo?.nickname || '监测调查员' }}</text>
-                <text class="hero2-inst">{{ selectedTenantName }}</text>
-              </view>
-              <view class="net-pill" :class="{ 'is-offline': !isOnline }">
-                <text class="dot"></text>
-                <text>{{ isOnline ? '在线' : '离线' }}</text>
-              </view>
-            </view>
-            <!-- 概览统计 -->
-            <view class="hero2-stats">
-              <view class="stat2">
-                <text class="stat2-num">{{ offlineCount }}</text>
-                <text class="stat2-label">待同步</text>
-              </view>
-              <view class="stat2-divider"></view>
-              <view class="stat2">
-                <text class="stat2-num">3</text>
-                <text class="stat2-label">今日样地</text>
-              </view>
-              <view class="stat2-divider"></view>
-              <view class="stat2">
-                <text class="stat2-num">{{ isOnline ? '云端' : '本地' }}</text>
-                <text class="stat2-label">当前模式</text>
-              </view>
-            </view>
-          </view>
-        </view>
-
-        <!-- 快捷入口 -->
-        <view class="home-section">
-          <text class="home-sec-title">快捷入口</text>
-          <view class="quick-grid">
-            <view class="quick-card" hover-class="btn-hover" @click="switchTab('survey')">
-              <view class="quick-ic bg-green"><uni-icons type="compose" size="26" color="#2e7d32" /></view>
-              <text class="quick-card-text">去采集</text>
-            </view>
-            <view class="quick-card" hover-class="btn-hover" @click="switchTab('species')">
-              <view class="quick-ic bg-blue"><uni-icons type="paperplane" size="26" color="#2196f3" /></view>
-              <text class="quick-card-text">物种库</text>
-            </view>
-            <view class="quick-card" hover-class="btn-hover" @click="switchTab('map')">
-              <view class="quick-ic bg-orange"><uni-icons type="map" size="26" color="#fb8c00" /></view>
-              <text class="quick-card-text">地图</text>
-            </view>
-            <view class="quick-card" hover-class="btn-hover" @click="switchTab('my')">
-              <view class="quick-ic bg-purple"><uni-icons type="gear" size="26" color="#9c27b0" /></view>
-              <text class="quick-card-text">我的</text>
-            </view>
-          </view>
-        </view>
-
-        <!-- 离线数据同步 -->
-        <view class="home-section">
-          <text class="home-sec-title">离线数据同步</text>
-          <view class="sync-card card-panel">
-            <view class="sync-card-head">
-              <view class="sync-ring" :class="{ active: offlineCount > 0 }">
-                <text class="ring-num">{{ offlineCount }}</text>
-                <text class="ring-label">条待传</text>
-              </view>
-              <view class="sync-card-info">
-                <text class="sync-info-title">{{ offlineCount > 0 ? '有数据等待上传' : '已全部同步' }}</text>
-                <text class="sync-info-desc">{{ offlineCount > 0 ? '联网后点击下方按钮一键上传至云端。' : '本地暂存区干净，所有数据已入库。' }}</text>
-              </view>
-            </view>
-            <button class="sync-btn2" :class="{ disabled: offlineCount === 0 }" :disabled="offlineCount === 0" @click="handleSync" :loading="syncing">
-              <uni-icons v-if="!syncing" type="cloud-upload-filled" size="18" :color="offlineCount === 0 ? '#9e9e9e' : '#ffffff'" />
-              <text class="sync-btn2-text">{{ syncing ? '正在上传...' : '一键同步至云端' }}</text>
-            </button>
-          </view>
-
-          <!-- 待同步队列 -->
-          <view class="sync-list-box" v-if="offlineCount > 0">
-            <view class="sync-queue">
-              <view class="queue-item card-panel" v-for="item in offlineQueue" :key="item.localId">
-                <view class="item-left">
-                  <view class="item-icon-box bg-green"><text>{{ moduleIcon(item) }}</text></view>
-                  <view class="item-meta">
-                    <text class="item-title">{{ item.title }}</text>
-                    <text class="item-time">{{ item.subtitle }} | {{ formatQueueTime(item.createdAt) }}</text>
-                  </view>
-                </view>
-                <text class="item-status">待传</text>
-              </view>
-            </view>
-          </view>
-        </view>
-        <view class="bottom-placeholder"></view>
-      </view>
+      <FieldOverview :tenant-name="selectedTenantName" :nickname="userInfo?.nickname"
+        :online="isOnline" :offline-count="offlineCount" :offline-queue="offlineQueue"
+        :syncing="syncing" :refresh-key="overviewVersion" @tab="switchTab" @sync="handleSync" />
     </scroll-view>
-
-    <!-- ========================================== -->
     <!-- 页面三：【个人中心】 (tab === 'my') -->
     <!-- ========================================== -->
     <view class="page-body" v-else-if="currentTab === 'my'">
@@ -299,8 +22,8 @@
           <view class="user-profile-card glass-card">
             <view class="user-avatar-placeholder">🧑‍🌾</view>
             <view class="user-profile-meta">
-              <text class="user-nickname">{{ userInfo?.nickname || '张建国' }}</text>
-              <text class="user-role-tag">高级生态调查专家</text>
+              <text class="user-nickname">{{ userInfo?.nickname || '监测调查员' }}</text>
+              <text class="user-role-tag">生态监测调查员</text>
               <text class="user-institution">🏢 {{ selectedTenantName }}</text>
             </view>
           </view>
@@ -308,11 +31,19 @@
 
         <!-- 设置功能列表 -->
         <view class="menu-group card-panel">
-          <view class="menu-row" hover-class="btn-hover" @click="showDevelopmentTip('离线地图切片包下载')">
-            <view class="row-left"><uni-icons class="row-icon" type="map-filled" size="20" color="#2e7d32" /><text class="row-text">离线地图管理</text></view>
+          <view class="menu-row" hover-class="btn-hover" @click="openOfflineRecords">
+            <view class="row-left"><uni-icons class="row-icon" type="download" size="20" color="#2e7d32" /><text class="row-text">同步中心（待同步 {{ offlineCount }} 条）</text></view>
             <uni-icons class="row-arrow" type="right" size="16" color="#cbd5e1" />
           </view>
-          <view class="menu-row" hover-class="btn-hover" @click="showDevelopmentTip('系统数据字典同步')">
+          <view class="menu-row" hover-class="btn-hover" @click="openMySubmissions">
+            <view class="row-left"><uni-icons class="row-icon" type="cloud-upload-filled" size="20" color="#2e7d32" /><text class="row-text">我的数据提交</text></view>
+            <uni-icons class="row-arrow" type="right" size="16" color="#cbd5e1" />
+          </view>
+          <view class="menu-row" hover-class="btn-hover" @click="openGisMap">
+            <view class="row-left"><uni-icons class="row-icon" type="map-filled" size="20" color="#2e7d32" /><text class="row-text">GIS 地图</text></view>
+            <uni-icons class="row-arrow" type="right" size="16" color="#cbd5e1" />
+          </view>
+          <view class="menu-row" hover-class="btn-hover" @click="switchTab('species')">
             <view class="row-left"><uni-icons class="row-icon" type="paperplane-filled" size="20" color="#2e7d32" /><text class="row-text">生态物种词典</text></view>
             <uni-icons class="row-arrow" type="right" size="16" color="#cbd5e1" />
           </view>
@@ -323,7 +54,7 @@
         </view>
 
         <view class="menu-group card-panel">
-          <view class="menu-row" hover-class="btn-hover" @click="showDevelopmentTip('关于系统')">
+          <view class="menu-row" hover-class="btn-hover">
             <view class="row-left"><uni-icons class="row-icon" type="info-filled" size="20" color="#2e7d32" /><text class="row-text">关于监测平台</text></view>
             <uni-icons class="row-arrow" type="right" size="16" color="#cbd5e1" />
           </view>
@@ -349,11 +80,21 @@
     <!-- 页面：【地图】 (tab === 'map') 占位 -->
     <!-- ========================================== -->
     <view class="page-body" v-else-if="currentTab === 'map'">
-      <view class="placeholder-page" @click="openGisMap">
+      <view class="placeholder-page">
         <uni-icons type="map-filled" size="64" color="#2e7d32" />
         <text class="placeholder-title">野外 GIS 地图</text>
-        <text class="placeholder-hint">点击进入交互式地图（含用户定位、图层管理）</text>
-        <view class="enter-btn">进入地图</view>
+        <text class="placeholder-hint">查看当前位置和空间图层，探索野外调查区域</text>
+        <view class="map-shortcuts">
+          <view @click="openGisMap('locate')"><uni-icons type="location" size="26" color="#2e7d32" /><text>用户定位</text></view>
+          <view @click="openGisMap('layers')"><uni-icons type="list" size="26" color="#2e7d32" /><text>图层管理</text></view>
+          <!-- #ifdef H5 -->
+          <view @click="openGisMap('import')"><uni-icons type="upload" size="26" color="#2e7d32" /><text>导入 SHP/KML</text></view>
+          <!-- #endif -->
+        </view>
+        <view class="enter-btn" @click="openGisMap()">进入地图</view>
+        <!-- #ifdef H5 -->
+        <text class="placeholder-hint">支持 SHP.zip 和 KML，导入后独立显示点、线、面。</text>
+        <!-- #endif -->
       </view>
     </view>
 
@@ -404,12 +145,14 @@
 import { defineComponent, ref, computed, onMounted } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { useAuthStore } from '@/store/auth';
-import { getOfflineCount, getOfflineRecords, syncOfflineRecords, clearOfflineRecords, OfflineRecord } from '@/utils/offline';
+import { getOfflineCount, getOfflineRecords, clearOfflineRecords, OfflineRecord } from '@/utils/offline';
 import SpeciesLibrary from '@/components/SpeciesLibrary.vue';
+import FieldOverview from '@/components/FieldOverview.vue';
+import FieldSurveyHub from '@/components/FieldSurveyHub.vue';
 
 export default defineComponent({
   name: 'Index',
-  components: { SpeciesLibrary },
+  components: { SpeciesLibrary, FieldOverview, FieldSurveyHub },
   setup() {
     const authStore = useAuthStore();
     // 底部 5 Tab：首页 / 物种 / 调查 / 地图 / 我的
@@ -418,10 +161,21 @@ export default defineComponent({
     const offlineCount = ref(0); // 本地待同步离线数据条数（真实来自离线存储）
     const offlineQueue = ref<OfflineRecord[]>([]); // 待同步队列明细
     const syncing = ref(false);
+    const overviewVersion = ref(0);
 
     // 模块对应的图标与配色（用于待同步队列展示）
     const moduleIcon = (rec: OfflineRecord) => {
-      if (rec.module === 'animal') return rec.apiType === 'mammal' ? '🐅' : '🦅';
+      if (rec.module === 'animal') {
+        const icons: Record<string, string> = {
+          bird: '🦅', mammal: '🐅', fish: '🐟', amphibian: '🐸', reptile: '🦎',
+          nest: '🪺', 'nest-record': '🪺', 'epidemic-record': '🛡️'
+        };
+        return icons[rec.apiType] || '🐾';
+      }
+      if (rec.module === 'environment') {
+        const icons: Record<string, string> = { meteorology: '🌦️', hydrology: '🌊', 'water-quality': '💧', station: '📡' };
+        return icons[rec.apiType] || '🌍';
+      }
       return '🌲';
     };
 
@@ -430,6 +184,7 @@ export default defineComponent({
       try {
         offlineCount.value = await getOfflineCount();
         offlineQueue.value = await getOfflineRecords();
+        overviewVersion.value++;
       } catch (e) {
         console.log('读取离线数据失败', e);
       }
@@ -445,7 +200,7 @@ export default defineComponent({
 
     const selectedTenantName = computed(() => {
       const activeTenant = authStore.tenants.find(t => t.id === authStore.tenantId);
-      return activeTenant ? activeTenant.name : '苍山生态观测站';
+      return activeTenant ? activeTenant.name : '当前调查机构';
     });
 
     onMounted(() => {
@@ -467,6 +222,7 @@ export default defineComponent({
 
     const switchTab = (tab: 'home' | 'species' | 'survey' | 'map' | 'my') => {
       currentTab.value = tab;
+      if (tab === 'home') refreshOffline();
     };
 
     // 跳转到样地管理页（无type参数，样地是公共的）
@@ -479,7 +235,7 @@ export default defineComponent({
     // 跳转到监测记录列表（按类型过滤：1-乔木/2-灌木/3-草本）
     const navigateToRecordList = (type: number) => {
       uni.navigateTo({
-        url: `/pages/plant/record-list?monitorType=${type}`
+        url: `/pages/plant/record-list?type=${type}`
       });
     };
 
@@ -489,80 +245,47 @@ export default defineComponent({
       });
     };
 
-    const showDevelopmentTip = (moduleName: string) => {
-      uni.showModal({
-        title: '模块建设中',
-        content: `【${moduleName}】正在根据移动端 Phase 3/4 规划精细化研发中，即将推出！`,
-        showCancel: false
+    const openGisMap = (action?: string | MouseEvent) => {
+      uni.navigateTo({
+        url: '/pages/webgis/map' + (typeof action === 'string' ? `?action=${encodeURIComponent(action)}` : '')
       });
     };
+
+    const navigateToEnvironment = (type: string) => {
+      uni.navigateTo({
+        url: `/pages/environment/list?type=${type}`
+      });
+    };
+
+    const openMySubmissions = () => {
+      uni.navigateTo({ url: '/pages/submission/list' });
+    };
+    const openOfflineRecords = () => uni.navigateTo({ url: '/pages/offline/list' });
 
     // 清缓存
     const clearLocalCache = () => {
       uni.showModal({
-        title: '清除缓存',
-        content: '确定清空所有本地暂存的离线数据与缓存照片吗？此操作在无信号环境下可能会导致数据丢失！',
+        title: '清空本账号待同步记录？',
+        content: '此操作会删除当前账号尚未提交的暂存记录。',
         success: async (res) => {
           if (res.confirm) {
-            await clearOfflineRecords();
-            await refreshOffline();
-            uni.showToast({ title: '本地暂存区已彻底清空', icon: 'success' });
+            try {
+              await clearOfflineRecords();
+              await refreshOffline();
+              uni.showToast({ title: '本账号待同步记录已清空', icon: 'success' });
+            } catch (error: any) {
+              uni.showToast({ title: error?.message || '清空失败', icon: 'none' });
+            }
           }
         }
       });
     };
 
-    // AI 拍照识别
-    const openAiScan = () => {
-      uni.chooseImage({
-        count: 1,
-        sourceType: ['camera', 'album'],
-        success: (res) => {
-          uni.showLoading({ title: 'AI 物种特征分析中...' });
-          
-          // 模拟请求 Python FastAPI 服务
-          setTimeout(() => {
-            uni.hideLoading();
-            uni.showModal({
-              title: 'AI 图像鉴定结果',
-              content: '【物种学名】：滇龙胆 (Gentiana rigescens)\n【科属类别】：龙胆科龙胆属\n【置信度】：98.4%\n【形态指标】：多年生草本，常绿，药用价值极高。建议记录于苍山亚高山草甸监测样地中。',
-              showCancel: false
-            });
-          }, 1500);
-        }
-      });
-    };
-
-    // 一键同步：真实批量上传本地离线队列至后端
+    // 同步前先展示本地记录，供用户核对、修改或删除。
     const handleSync = async () => {
-      if (offlineCount.value === 0) return;
-      if (!isOnline.value) {
-        uni.showToast({ title: '当前无网络，请联网后再同步', icon: 'none' });
-        return;
-      }
-      syncing.value = true;
-      uni.showLoading({ title: '正在向后台上传暂存数据...' });
-      try {
-        const result = await syncOfflineRecords();
-        await refreshOffline();
-        uni.hideLoading();
-        if (result.failed === 0) {
-          uni.showToast({ title: `同步成功！已入库 ${result.success} 条`, icon: 'success', duration: 2000 });
-        } else {
-          uni.showModal({
-            title: '部分同步失败',
-            content: `成功 ${result.success} 条，失败 ${result.failed} 条。\n${result.errors.slice(0, 3).join('\n')}`,
-            showCancel: false
-          });
-        }
-      } catch (e: any) {
-        uni.hideLoading();
-        uni.showToast({ title: '同步异常: ' + (e?.message || '未知错误'), icon: 'none' });
-      } finally {
-        syncing.value = false;
-      }
+      // 先展示本地记录，让用户核对机构、查看或修改后再主动同步。
+      openOfflineRecords();
     };
-
     const handleLogout = () => {
       uni.showModal({
         title: '退出登录',
@@ -580,6 +303,7 @@ export default defineComponent({
 
     return {
       currentTab,
+      overviewVersion,
       userInfo,
       selectedTenantName,
       isOnline,
@@ -592,9 +316,11 @@ export default defineComponent({
       navigateToSite,
       navigateToRecordList,
       navigateToAnimal,
-      showDevelopmentTip,
+      navigateToEnvironment,
+      openGisMap,
+      openMySubmissions,
+      openOfflineRecords,
       clearLocalCache,
-      openAiScan,
       handleSync,
       handleLogout
     };
@@ -1013,6 +739,14 @@ export default defineComponent({
 .quick-ic { width: 84rpx; height: 84rpx; border-radius: 24rpx; display: flex; align-items: center; justify-content: center; }
 .quick-card-text { font-size: 24rpx; color: #2c3e50; font-weight: 600; }
 
+/* 首页重点监测入口 */
+.monitor-shortcut-list { display: flex; flex-direction: column; gap: 18rpx; }
+.monitor-shortcut-card { display: flex; align-items: center; min-height: 112rpx; padding: 22rpx 26rpx; background: #fff; border: 1rpx solid rgba(46,125,50,0.08); border-radius: 24rpx; box-shadow: 0 6rpx 20rpx rgba(0,0,0,0.04); }
+.monitor-shortcut-icon { width: 76rpx; height: 76rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 22rpx; font-size: 38rpx; }
+.monitor-shortcut-info { flex: 1; min-width: 0; display: flex; flex-direction: column; margin: 0 20rpx; }
+.monitor-shortcut-title { font-size: 28rpx; font-weight: 800; color: #1c2833; }
+.monitor-shortcut-desc { margin-top: 8rpx; font-size: 22rpx; line-height: 1.4; color: #7f8c8d; }
+
 /* 离线同步卡片 */
 .sync-card { padding: 36rpx 32rpx; }
 .sync-card-head { display: flex; align-items: center; }
@@ -1028,6 +762,8 @@ export default defineComponent({
 .sync-btn2.disabled { background: #eceff1; color: #9e9e9e; box-shadow: none; }
 .sync-btn2-text { font-size: 30rpx; font-weight: 700; }
 
+.map-shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 16rpx; margin: 32rpx 0; width: 100%; }
+.map-shortcuts>view { display: flex; flex: 1; min-width: 140rpx; flex-direction: column; align-items: center; gap: 12rpx; padding: 24rpx 10rpx; background: #f0f7f1; border: 1px solid #e0ebe2; border-radius: 18rpx; font-size: 23rpx; color: #315641; }
 /* 占位页（物种 / 地图） */
 .placeholder-page { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 70vh; padding: 0 60rpx; }
 .placeholder-title { font-size: 32rpx; font-weight: 800; color: #2c3e50; margin-top: 28rpx; }
@@ -1425,4 +1161,6 @@ export default defineComponent({
 .tab-item.is-active .icon-sync {
   animation: spin 8s linear infinite;
 }
+.glass-tabbar { bottom: 0; left: 0; right: 0; border-radius: 0; height: 110rpx; padding: 0 12rpx env(safe-area-inset-bottom); background: #fff; backdrop-filter: none; border-top: 1px solid #e0e7dc; box-shadow: 0 -4rpx 20rpx #23452a06; }
+.glass-tabbar { min-height: 58px; }.tab-item { gap: 5rpx; }.tab-icon { display: flex; align-items: center; line-height: 1; margin-bottom: 0; }.tab-text { display: block; font-size: 23rpx; line-height: 1.3; margin-top: 0; }.active-dot { display: none; }.tab-item.is-active .tab-text { color: #27664b; }.app-shell { background: var(--field-bg); }
 </style>

@@ -1,0 +1,309 @@
+package cn.iocoder.yudao.server.appsubmission.service;
+
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.plant.controller.admin.site.vo.PlantMonitorSiteCreateReqVO;
+import cn.iocoder.yudao.module.plant.service.site.PlantMonitorSiteService;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.server.appsubmission.controller.vo.AppDataSubmissionCreateReqVO;
+import cn.iocoder.yudao.server.appsubmission.controller.vo.AppDataSubmissionReviewReqVO;
+import cn.iocoder.yudao.server.appsubmission.dal.AppDataSubmissionDO;
+import cn.iocoder.yudao.server.appsubmission.dal.AppDataSubmissionMapper;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import javax.validation.Validation;
+import javax.validation.Validator;
+import java.lang.reflect.Field;
+import java.time.LocalDateTime;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class AppDataSubmissionServiceImplTest {
+
+    @org.junit.jupiter.api.BeforeEach
+    void useProductionDateDeserializer() {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        json.configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        json.configure(com.fasterxml.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
+        var time = new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule();
+        time.addDeserializer(LocalDateTime.class, cn.iocoder.yudao.framework.common.util.json.databind.TimestampLocalDateTimeDeserializer.INSTANCE);
+        json.registerModule(time);
+        cn.iocoder.yudao.framework.common.util.json.JsonUtils.init(json);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearTenant() {
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
+    }
+
+    @Test
+    void mammalReviewReportsExistingRecordAndDifferencesWithoutWriting() throws Exception {
+        Fixture f = fixture();
+        var businessMapper = mock(cn.iocoder.yudao.module.animal.dal.mysql.mammalmonitor.MammalMonitorMapper.class);
+        setField(f.service, "mammalMonitorMapper", businessMapper);
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
+        AppDataSubmissionDO data = submission("ANIMAL_MAMMAL", mammalPayload()); data.setStatus(0);
+        when(f.mapper.selectById(1L)).thenReturn(data);
+        var existing = new cn.iocoder.yudao.module.animal.dal.dataobject.mammalmonitor.MammalMonitorDO();
+        existing.setId(5L); existing.setRecordCode("1"); existing.setSurveyType("样线调查");
+        existing.setSurveyDate(LocalDateTime.of(2026, 11, 3, 0, 0)); existing.setHabitat("原生境");
+        when(businessMapper.selectByCompositeKeyIncludeDeleted(any(), any(), any(), any(), any(), any(), any())).thenReturn(existing);
+        var check = f.service.checkReview(1L);
+        assertEquals(false, check.isCanApprove()); assertEquals(5L, check.getConflictId());
+        assertTrue(check.getMessage().contains("#5"));
+        assertTrue(check.getFields().stream().anyMatch(field -> field.getLabel().equals("生境") && field.isDifferent()));
+        verify(f.mapper, never()).claimForReview(any()); verify(f.mapper, never()).updateById(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void conflictingApprovalRemainsAnExplicitBusinessError() throws Exception {
+        Fixture f = fixture();
+        var businessMapper = mock(cn.iocoder.yudao.module.animal.dal.mysql.mammalmonitor.MammalMonitorMapper.class);
+        var businessService = mock(cn.iocoder.yudao.module.animal.service.mammalmonitor.MammalMonitorService.class);
+        setField(f.service, "mammalMonitorMapper", businessMapper); setField(f.service, "mammalMonitorService", businessService);
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
+        when(f.mapper.claimForReview(1L)).thenReturn(1);
+        when(f.mapper.selectById(1L)).thenReturn(submission("ANIMAL_MAMMAL", mammalPayload()));
+        var existing = new cn.iocoder.yudao.module.animal.dal.dataobject.mammalmonitor.MammalMonitorDO(); existing.setId(5L);
+        when(businessMapper.selectByCompositeKeyIncludeDeleted(any(), any(), any(), any(), any(), any(), any())).thenReturn(existing);
+        ServiceException ex = assertThrows(ServiceException.class, () -> f.service.review(reviewRequest(true, null), 9L));
+        assertEquals(1_009_001_007, ex.getCode());
+        verify(businessService, never()).createMammalMonitor(any()); verify(f.mapper, never()).updateById(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void concurrentDatabaseDuplicateIsNotReportedAsServerError() throws Exception {
+        Fixture f = fixture();
+        var businessMapper = mock(cn.iocoder.yudao.module.animal.dal.mysql.mammalmonitor.MammalMonitorMapper.class);
+        var businessService = mock(cn.iocoder.yudao.module.animal.service.mammalmonitor.MammalMonitorService.class);
+        setField(f.service, "mammalMonitorMapper", businessMapper); setField(f.service, "mammalMonitorService", businessService);
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
+        when(f.mapper.claimForReview(1L)).thenReturn(1);
+        when(f.mapper.selectById(1L)).thenReturn(submission("ANIMAL_MAMMAL", mammalPayload()));
+        when(businessService.createMammalMonitor(any())).thenThrow(new org.springframework.dao.DuplicateKeyException("concurrent insert"));
+        ServiceException ex = assertThrows(ServiceException.class, () -> f.service.review(reviewRequest(true, null), 9L));
+        assertEquals(1_009_001_007, ex.getCode()); verify(f.mapper, never()).updateById(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void identityCorrectionPreservesAttachmentsChildrenAndHistory() throws Exception {
+        Fixture f = fixture();
+        var businessMapper = mock(cn.iocoder.yudao.module.animal.dal.mysql.mammalmonitor.MammalMonitorMapper.class);
+        setField(f.service, "mammalMonitorMapper", businessMapper);
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
+        AppDataSubmissionDO data = submission("ANIMAL_MAMMAL", mammalPayload()); data.setStatus(0);
+        when(f.mapper.selectById(1L)).thenReturn(data);
+        when(f.mapper.updatePendingPayload(any(), any(), any(), any())).thenReturn(1);
+        var req = identityRequest(data.getPayload());
+        f.service.correctIdentity(req, 9L);
+        ArgumentCaptor<String> updated = ArgumentCaptor.forClass(String.class);
+        verify(f.mapper).updatePendingPayload(org.mockito.ArgumentMatchers.eq(1L), org.mockito.ArgumentMatchers.eq(data.getPayload()), updated.capture(), org.mockito.ArgumentMatchers.eq(9L));
+        var result = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(updated.getValue(), java.util.Map.class);
+        assertEquals("CORRECTED-001", result.get("recordCode")); assertEquals("original-photo.png", result.get("attachmentUrls"));
+        assertEquals(1, ((java.util.List<?>) result.get("monitorRecordSpeciess")).size());
+        assertEquals(1, ((java.util.List<?>) result.get("identityCorrections")).size());
+        assertTrue(updated.getValue().contains("核对原始纸质记录后修正编号"));
+        assertEquals(0, data.getStatus());
+    }
+
+    @Test
+    void staleCorrectionCannotOverwriteNewerSubmissionChanges() throws Exception {
+        Fixture f = fixture();
+        AppDataSubmissionDO data = submission("ANIMAL_MAMMAL", mammalPayload()); data.setStatus(0);
+        when(f.mapper.selectById(1L)).thenReturn(data);
+        var req = identityRequest("old payload");
+        ServiceException ex = assertThrows(ServiceException.class, () -> f.service.correctIdentity(req, 9L));
+        assertEquals(1_009_001_008, ex.getCode()); verify(f.mapper, never()).updatePendingPayload(any(), any(), any(), any());
+    }
+
+    private static String mammalPayload() {
+        return "{\"recordCode\":\"1\",\"surveyType\":\"样线调查\",\"surveyDate\":\"2026-11-03 00:00:00\",\"noteTaker\":\"2\",\"surveyLocation\":\"3\",\"sampleLinenumber\":\"4\",\"habitat\":\"新生境\",\"attachmentUrls\":\"original-photo.png\",\"monitorRecordSpeciess\":[{\"speciesName\":\"测试物种\",\"individualCount\":0}]}";
+    }
+
+    private static cn.iocoder.yudao.server.appsubmission.controller.vo.AppDataSubmissionIdentityReqVO identityRequest(String originalPayload) {
+        var req = new cn.iocoder.yudao.server.appsubmission.controller.vo.AppDataSubmissionIdentityReqVO();
+        req.setId(1L); req.setRecordCode("CORRECTED-001"); req.setSurveyDate(LocalDateTime.of(2026, 11, 3, 0, 0));
+        req.setNoteTaker("2"); req.setSurveyLocation("3"); req.setSampleLinenumber("4");
+        req.setReason("核对原始纸质记录后修正编号"); req.setPayloadVersion(cn.hutool.crypto.digest.DigestUtil.sha256Hex(originalPayload));
+        return req;
+    }
+
+    @Test
+    void createStoresNormalizedPendingSubmission() throws Exception {
+        Fixture fixture = fixture();
+        when(fixture.mapper.insert(any(AppDataSubmissionDO.class))).thenAnswer(invocation -> {
+            AppDataSubmissionDO data = invocation.getArgument(0);
+            data.setId(101L);
+            return 1;
+        });
+
+        AppDataSubmissionCreateReqVO reqVO = new AppDataSubmissionCreateReqVO();
+        reqVO.setModuleType(" plant_site ");
+        reqVO.setBizTitle("植物样地 · 测试样地");
+        reqVO.setBizSummary("SITE-001");
+        reqVO.setPayload(Map.of("name", "测试样地", "code", "SITE-001"));
+
+        Long id = fixture.service.create(reqVO, 7L);
+
+        assertEquals(101L, id);
+        ArgumentCaptor<AppDataSubmissionDO> captor = ArgumentCaptor.forClass(AppDataSubmissionDO.class);
+        verify(fixture.mapper).insert(captor.capture());
+        AppDataSubmissionDO stored = captor.getValue();
+        assertEquals("PLANT_SITE", stored.getModuleType());
+        assertEquals(0, stored.getStatus());
+        assertEquals(7L, stored.getSubmitterId());
+        assertEquals("调查员", stored.getSubmitterName());
+        assertTrue(stored.getPayload().contains("SITE-001"));
+        assertNotNull(stored.getSubmissionNo());
+        assertNotNull(stored.getSubmitTime());
+    }
+
+    @Test
+    void createRejectsUnsupportedModule() throws Exception {
+        Fixture fixture = fixture();
+        AppDataSubmissionCreateReqVO reqVO = new AppDataSubmissionCreateReqVO();
+        reqVO.setModuleType("ANIMAL_TRACE");
+        reqVO.setBizTitle("动物痕迹");
+        reqVO.setPayload(Map.of("name", "不支持"));
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> fixture.service.create(reqVO, 7L));
+
+        assertEquals(1_009_001_003, ex.getCode());
+        verify(fixture.mapper, never()).insert(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void reviewRequiresReasonWhenRejected() throws Exception {
+        Fixture fixture = fixture();
+        AppDataSubmissionReviewReqVO reqVO = reviewRequest(false, "  ");
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> fixture.service.review(reqVO, 9L));
+
+        assertEquals(1_009_001_004, ex.getCode());
+        verify(fixture.mapper, never()).claimForReview(1L);
+    }
+
+    @Test
+    void reviewRejectsDuplicateClaim() throws Exception {
+        Fixture fixture = fixture();
+        when(fixture.mapper.claimForReview(1L)).thenReturn(0);
+        when(fixture.mapper.selectById(1L)).thenReturn(submission("PLANT_SITE", "{}"));
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> fixture.service.review(reviewRequest(true, null), 9L));
+
+        assertEquals(1_009_001_002, ex.getCode());
+        verify(fixture.mapper, never()).updateById(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void reviewApprovalDispatchesAndStoresBusinessId() throws Exception {
+        Fixture fixture = fixture();
+        PlantMonitorSiteService siteService = mock(PlantMonitorSiteService.class);
+        setField(fixture.service, "plantMonitorSiteService", siteService);
+        when(siteService.createSite(any(PlantMonitorSiteCreateReqVO.class))).thenReturn(88L);
+        when(fixture.mapper.claimForReview(1L)).thenReturn(1);
+        when(fixture.mapper.selectById(1L)).thenReturn(submission(
+                "PLANT_SITE", "{\"name\":\"测试样地\",\"code\":\"SITE-001\"}"));
+
+        fixture.service.review(reviewRequest(true, "数据完整"), 9L);
+
+        verify(siteService).createSite(any(PlantMonitorSiteCreateReqVO.class));
+        ArgumentCaptor<AppDataSubmissionDO> captor = ArgumentCaptor.forClass(AppDataSubmissionDO.class);
+        verify(fixture.mapper).updateById(captor.capture());
+        AppDataSubmissionDO reviewed = captor.getValue();
+        assertEquals(1, reviewed.getStatus());
+        assertEquals(88L, reviewed.getBizId());
+        assertEquals(9L, reviewed.getReviewerId());
+        assertEquals("调查员", reviewed.getReviewerName());
+        assertEquals("数据完整", reviewed.getReviewComment());
+        assertNotNull(reviewed.getReviewTime());
+    }
+
+    @Test
+    void reviewApprovalRejectsInvalidBusinessPayload() throws Exception {
+        Fixture fixture = fixture();
+        PlantMonitorSiteService siteService = mock(PlantMonitorSiteService.class);
+        setField(fixture.service, "plantMonitorSiteService", siteService);
+        when(fixture.mapper.claimForReview(1L)).thenReturn(1);
+        when(fixture.mapper.selectById(1L)).thenReturn(submission("PLANT_SITE", "{}"));
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> fixture.service.review(reviewRequest(true, null), 9L));
+
+        assertEquals(1_009_001_005, ex.getCode());
+        assertTrue(ex.getMessage().contains("名称不能为空") || ex.getMessage().contains("编码不能为空"));
+        verify(siteService, never()).createSite(any(PlantMonitorSiteCreateReqVO.class));
+        verify(fixture.mapper, never()).updateById(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void reviewRejectionDoesNotWriteBusinessTable() throws Exception {
+        Fixture fixture = fixture();
+        PlantMonitorSiteService siteService = mock(PlantMonitorSiteService.class);
+        setField(fixture.service, "plantMonitorSiteService", siteService);
+        when(fixture.mapper.claimForReview(1L)).thenReturn(1);
+        when(fixture.mapper.selectById(1L)).thenReturn(submission("PLANT_SITE", "{}"));
+
+        fixture.service.review(reviewRequest(false, "坐标缺失"), 9L);
+
+        verify(siteService, never()).createSite(any(PlantMonitorSiteCreateReqVO.class));
+        ArgumentCaptor<AppDataSubmissionDO> captor = ArgumentCaptor.forClass(AppDataSubmissionDO.class);
+        verify(fixture.mapper).updateById(captor.capture());
+        assertEquals(2, captor.getValue().getStatus());
+        assertEquals("坐标缺失", captor.getValue().getReviewComment());
+    }
+
+    private static Fixture fixture() throws Exception {
+        AppDataSubmissionServiceImpl service = new AppDataSubmissionServiceImpl();
+        AppDataSubmissionMapper mapper = mock(AppDataSubmissionMapper.class);
+        AdminUserApi adminUserApi = mock(AdminUserApi.class);
+        AdminUserRespDTO user = new AdminUserRespDTO();
+        user.setNickname("调查员");
+        when(adminUserApi.getUser(any())).thenReturn(user);
+        setField(service, "mapper", mapper);
+        setField(service, "adminUserApi", adminUserApi);
+        Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+        setField(service, "validator", validator);
+        return new Fixture(service, mapper);
+    }
+
+    private static AppDataSubmissionReviewReqVO reviewRequest(boolean approved, String comment) {
+        AppDataSubmissionReviewReqVO reqVO = new AppDataSubmissionReviewReqVO();
+        reqVO.setId(1L);
+        reqVO.setApproved(approved);
+        reqVO.setComment(comment);
+        return reqVO;
+    }
+
+    private static AppDataSubmissionDO submission(String moduleType, String payload) {
+        AppDataSubmissionDO data = new AppDataSubmissionDO();
+        data.setId(1L);
+        data.setModuleType(moduleType);
+        data.setPayload(payload);
+        data.setStatus(3);
+        data.setSubmitTime(LocalDateTime.now());
+        return data;
+    }
+
+    private static void setField(Object target, String fieldName, Object value) throws Exception {
+        Field field = target.getClass().getDeclaredField(fieldName);
+        field.setAccessible(true);
+        field.set(target, value);
+    }
+
+    private record Fixture(AppDataSubmissionServiceImpl service, AppDataSubmissionMapper mapper) {
+    }
+}

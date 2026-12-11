@@ -9,6 +9,7 @@
       </view>
     </view>
 
+    <view class="local-record-link" @click="openOfflineRecords">保存后找不到数据？查看本地暂存（可修改／删除） ›</view>
     <!-- 搜索 -->
     <view v-if="supported" class="search-wrapper">
       <uni-icons type="search" size="20" color="#999"></uni-icons>
@@ -57,6 +58,7 @@
           </view>
 
           <!-- 展开：物种明细 -->
+          <view class="record-map-actions"><text @click.stop="viewMap(item)">地图位置</text><text @click.stop="viewDetail(item)">调查详情 ›</text></view>
           <view class="species-detail" :class="{ 'show-detail': expandedIdx === idx }">
             <view class="detail-inner" v-if="expandedIdx === idx">
               <view v-if="item.speciesLoading" class="detail-loading"><text>加载物种明细...</text></view>
@@ -97,11 +99,24 @@ import { mammalMonitorApi } from '@/api/animal/mammal-monitor';
 import { fishMonitorApi } from '@/api/animal/fish-monitor';
 import { amphibMonitorApi } from '@/api/animal/amphib-monitor';
 import { reptileMonitorApi } from '@/api/animal/reptile-monitor';
+import { nestMonitorApi } from '@/api/animal/nest-monitor';
+import { epidemicMonitorApi } from '@/api/animal/epidemic-monitor';
+import { surveyMapUrl, surveyDetailUrl } from '@/api/webgis/survey-records';
 
 export default defineComponent({
   name: 'AnimalRecordList',
   setup() {
+    const openOfflineRecords = () => uni.navigateTo({ url: '/pages/offline/list' });
     const animalClass = ref('bird');
+    // Nest monitoring and epidemic records do not store their own GPS position.
+    const viewMap = (item: any) => {
+      if (animalClass.value === 'nest' || animalClass.value === 'epidemic') { uni.showToast({ title: '该类记录不保存独立位置，请在鸟巢档案或监测站查看。', icon: 'none' }); return; }
+      uni.navigateTo({ url: surveyMapUrl(animalClass.value, item.id) });
+    };
+    const viewDetail = (item: any) => {
+      if (animalClass.value === 'nest' || animalClass.value === 'epidemic') { uni.showToast({ title: '点击记录标题可展开监测明细。', icon: 'none' }); return; }
+      uni.navigateTo({ url: surveyDetailUrl(animalClass.value, item.id) });
+    };
     const searchQuery = ref('');
     const loading = ref(false);
     const records = ref<any[]>([]);
@@ -113,7 +128,9 @@ export default defineComponent({
       mammal: { title: '🐅 兽类监测', sub: '野生兽类种群与分布监测', bg: '/static/images/mammal_bg.png', supported: true },
       fish: { title: '🐟 鱼类监测', sub: '水生鱼类及水体环境调查', bg: '/static/images/fish_bg.png', supported: true },
       amphibian: { title: '🐸 两栖动物', sub: '两栖类物种与种群监测', bg: '/static/images/amphibian_bg.png', supported: true },
-      reptile: { title: '🦎 爬行动物', sub: '爬行类物种与种群监测', bg: '/static/images/amphibian_bg.png', supported: true }
+      reptile: { title: '🦎 爬行动物', sub: '爬行类物种与种群监测', bg: '/static/images/amphibian_bg.png', supported: true },
+      nest: { title: '🪺 鸟巢监测', sub: '鸟巢建档、占巢与繁殖记录', bg: '/static/images/bird_bg.png', supported: true },
+      epidemic: { title: '🛡️ 疫源疫病监测', sub: '监测站巡护、种群与异常情况记录', bg: '/static/images/mammal_bg.png', supported: true }
     };
 
     const pageTitle = computed(() => pageConfig[animalClass.value]?.title || '动物监测');
@@ -170,6 +187,47 @@ export default defineComponent({
           speciesLoading: false
         };
       }
+      if (animalClass.value === 'nest') {
+        const resultMap: Record<string, string> = { '1': '成功', '2': '失败', '3': '未繁殖' };
+        return {
+          id: raw.id,
+          location: raw.location || raw.nestCode,
+          person: raw.observer,
+          time: formatTime(raw.monitorDate || raw.monitorYear),
+          method: '单巢监测',
+          weather: '',
+          habitat: raw.isOccupied ? '已占巢' : '未占巢',
+          code: raw.nestCode,
+          speciesList: [{
+            name: raw.species || '未记录繁殖鸟种',
+            latin: '',
+            count: raw.chickCount ?? null,
+            extraLabel: '繁殖结果',
+            extraVal: resultMap[String(raw.breedingResult)] || raw.breedingResult || '未填写'
+          }],
+          speciesLoading: false
+        };
+      }
+      if (animalClass.value === 'epidemic') {
+        return {
+          id: raw.id,
+          location: raw.stationName || raw.patrolRoute,
+          person: raw.monitorUser,
+          time: formatTime(raw.monitorDate),
+          method: '巡护监测',
+          weather: '',
+          habitat: raw.patrolRoute,
+          code: raw.stationId ? `监测站 ${raw.stationId}` : '',
+          speciesList: [{
+            name: raw.speciesName || '未记录物种',
+            latin: '',
+            count: raw.populationCount ?? null,
+            extraLabel: raw.ecoFeatures ? '生态特征' : '',
+            extraVal: raw.ecoFeatures || ''
+          }],
+          speciesLoading: false
+        };
+      }
       // amphibian / reptile
       return {
         id: raw.id,
@@ -191,7 +249,9 @@ export default defineComponent({
       mammal: (p) => mammalMonitorApi.getMammalMonitorPage(p),
       fish: (p) => fishMonitorApi.getFishMonitorPage(p),
       amphibian: (p) => amphibMonitorApi.getAmphibMonitorPage(p),
-      reptile: (p) => reptileMonitorApi.getReptileMonitorPage(p)
+      reptile: (p) => reptileMonitorApi.getReptileMonitorPage(p),
+      nest: (p) => nestMonitorApi.getNestRecordPage(p),
+      epidemic: (p) => epidemicMonitorApi.getRecordPage(p)
     };
 
     const fetchRecords = async () => {
@@ -265,6 +325,9 @@ export default defineComponent({
       if (animalClass.value === 'fish') return await fishMonitorApi.getObsAdultCatchAList(recordId) || [];
       if (animalClass.value === 'amphibian') return await amphibMonitorApi.getObsGeneralAList(recordId) || [];
       if (animalClass.value === 'reptile') return await reptileMonitorApi.getObsGeneralAList(recordId) || [];
+      if (animalClass.value === 'nest' || animalClass.value === 'epidemic') {
+        return records.value.find((item) => item.id === recordId)?.speciesList || [];
+      }
       return [];
     };
 
@@ -336,6 +399,13 @@ export default defineComponent({
         { label: '常规观测（表A）', value: 'general' },
         { label: '标记重捕（表B）', value: 'recapture' },
         { label: '红外相机（表C）', value: 'camera' }
+      ],
+      nest: [
+        { label: '新建鸟巢档案', value: 'archive' },
+        { label: '新增单巢监测记录', value: 'observation' }
+      ],
+      epidemic: [
+        { label: '新增巡护监测记录', value: 'record' }
       ]
     };
 
@@ -343,6 +413,10 @@ export default defineComponent({
       const options = methodOptions[animalClass.value];
       if (!options || options.length === 0) {
         uni.navigateTo({ url: `/pages/animal/record?animalClass=${animalClass.value}` });
+        return;
+      }
+      if (options.length === 1) {
+        uni.navigateTo({ url: `/pages/animal/record?animalClass=${animalClass.value}&method=${options[0].value}` });
         return;
       }
       uni.showActionSheet({
@@ -357,13 +431,15 @@ export default defineComponent({
     return {
       animalClass, pageTitle, pageSubTitle, bgImage, supported,
       searchQuery, loading, records, filteredList, expandedIdx,
-      toggleExpand, goToRecord
+      toggleExpand, goToRecord, openOfflineRecords, viewMap, viewDetail
     };
   }
 });
 </script>
 
 <style scoped>
+.record-map-actions { display:flex; gap:28rpx; padding:0 28rpx 20rpx; color:#2e7250; font-size:25rpx; }
+.local-record-link { padding: 20rpx 24rpx; color: #32694c; background: #eaf4ed; font-size: 24rpx; }
 .page-root { display: flex; flex-direction: column; height: 100vh; background: #f7fbfa; }
 
 .top-bar { 

@@ -175,6 +175,24 @@ public class LayerServiceImpl implements LayerService {
     }
 
     @Override
+    public LayerRespVO getLayerByWorkspaceAndLayerName(String workspace, String layerName) {
+        LayerDO layer;
+        if (workspace != null && !workspace.isEmpty()) {
+            layer = layerMapper.selectByWorkspaceAndLayerName(workspace, layerName);
+            if (layer != null) {
+                log.debug("[getLayerByWorkspaceAndLayerName] Found via composite key workspace={}, layerName={}", workspace, layerName);
+                return LayerConvert.INSTANCE.convert(layer);
+            }
+        }
+        // Fallback: search by layerName field only
+        layer = layerMapper.selectByLayerName(layerName);
+        if (layer != null) {
+            log.debug("[getLayerByWorkspaceAndLayerName] Found via layerName fallback: {}", layerName);
+        }
+        return LayerConvert.INSTANCE.convert(layer);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     @CacheEvict(value = LAYER_LIST, key = "T(cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder).getTenantId()")
     public LayerImportRespVO importLayerList(List<LayerImportExcelVO> importLayers, boolean isUpdateSupport) {

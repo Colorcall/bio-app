@@ -16,6 +16,7 @@ CREATE TABLE `plant_monitor_site` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '站点编号',
   `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '站点名称',
   `code` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '站点编码',
+  `type` tinyint DEFAULT NULL COMMENT '监测类型：1-乔木层 2-灌木层 3-草本层',
   `place_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '地点名称',
   `place_code` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '样地编号',
   `area` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '所属区域',

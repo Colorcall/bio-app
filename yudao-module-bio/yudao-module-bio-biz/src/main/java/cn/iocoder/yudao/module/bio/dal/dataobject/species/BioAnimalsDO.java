@@ -22,6 +22,9 @@ import java.time.LocalDateTime;
 @ToString(callSuper = true)
 public class BioAnimalsDO extends BaseDO {
 
+    @TableField(exist = false)
+    private Boolean classificationIncomplete;
+
     /**
      * 动物ID
      */

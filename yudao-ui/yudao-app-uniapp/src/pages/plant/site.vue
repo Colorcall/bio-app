@@ -16,11 +16,16 @@
     </view>
 
     <!-- 样地列表 -->
+    <view v-if="referenceDate || referenceError || draftAvailable" class="local-reference">
+      <text v-if="referenceDate">离线资料 · {{ new Date(referenceDate).toLocaleDateString() }}</text>
+      <text v-if="referenceError" @click="fetchList">{{ referenceError }} · 重试</text>
+      <button v-if="draftAvailable" size="mini" @click="restoreDraft">继续填写草稿</button>
+    </view>
     <scroll-view scroll-y class="list-scroll">
       <view v-if="loading" class="loading-box"><text>加载中...</text></view>
       <view v-else-if="filteredList.length === 0" class="empty-box">
         <text class="empty-icon">📭</text>
-        <text class="empty-text">暂无样地，请点击下方按钮创建</text>
+        <text class="empty-text">暂无已审核样地，请点击下方按钮提交</text>
       </view>
       <view v-else>
         <view class="site-card" v-for="item in filteredList" :key="item.id" @click="goToQuadrat(item)">
@@ -112,7 +117,8 @@
         </view>
         <view class="modal-footer">
           <button class="btn-cancel" @click="showModal = false">取消</button>
-          <button class="btn-submit" @click="handleCreate">保存</button>
+          <button size="mini" :disabled="submitting || savingDraft" @click="saveDraft">保存草稿</button>
+          <button class="btn-submit" :loading="submitting" :disabled="submitting" @click="handleCreate">提交审核</button>
         </view>
       </view>
     </view>
@@ -121,7 +127,10 @@
 
 <script lang="ts">
 import { defineComponent, ref, computed, onMounted } from 'vue';
-import { request } from '@/utils/request';
+import { newSubmissionId, notifyReviewSaved, saveForReview } from '@/utils/offline';
+import { accountScope } from '@/utils/account-scope';
+import { useSurveyDraft } from '@/utils/survey-draft';
+import { siteReferences } from '@/utils/offline-reference';
 
 interface SiteItem {
   id: number;
@@ -139,6 +148,7 @@ export default defineComponent({
   name: 'PlantSite',
   setup() {
     const loading = ref(false);
+    const submitting = ref(false);
     const searchQuery = ref('');
     const showModal = ref(false);
     const list = ref<SiteItem[]>([]);
@@ -147,6 +157,13 @@ export default defineComponent({
       name: '', code: '', placeName: '', placeCode: '',
       longitude: '', latitude: '', altitude: '', description: ''
     });
+
+    const owner = accountScope();
+    const referenceDate = ref(0), referenceError = ref('');
+    const draft = useSurveyDraft(owner, () => 'plant:site',
+      () => '/pages/plant/site',
+      () => '植物样地 · ' + (form.value.name || '未命名样地'),
+      () => form.value, data => { form.value = data; showModal.value = true; });
 
     const filteredList = computed(() => {
       if (!searchQuery.value) return list.value;
@@ -160,17 +177,12 @@ export default defineComponent({
     const fetchList = async () => {
       loading.value = true;
       try {
-        const data = await request.get('/plant/monitor-site/page', { pageNo: 1, pageSize: 100 });
-        if (data && data.list) {
-          list.value = data.list.map((s: any) => ({
-            id: s.id, name: s.name, code: s.code,
-            placeName: s.placeName, placeCode: s.placeCode,
-            longitude: s.longitude, latitude: s.latitude,
-            altitude: s.altitude, description: s.description
-          }));
-        }
-      } catch (e) {
-        console.log('获取样地列表失败', e);
+        const result = await siteReferences();
+        list.value = result.data as typeof list.value;
+        referenceDate.value = result.savedAt;
+        referenceError.value = '';
+      } catch (e: any) {
+        referenceError.value = e?.message || '资料未加载，请检查网络';
       } finally {
         loading.value = false;
       }
@@ -192,28 +204,38 @@ export default defineComponent({
     };
 
     const handleCreate = async () => {
+      if (submitting.value || draft.saving.value) return;
       if (!form.value.name || !form.value.code) {
         uni.showToast({ title: '名称和编码必填', icon: 'none' });
         return;
       }
+      const payload = {
+        name: form.value.name,
+        code: form.value.code,
+        placeName: form.value.placeName || undefined,
+        placeCode: form.value.placeCode || undefined,
+        longitude: form.value.longitude ? parseFloat(form.value.longitude) : undefined,
+        latitude: form.value.latitude ? parseFloat(form.value.latitude) : undefined,
+        altitude: form.value.altitude ? parseFloat(form.value.altitude) : undefined,
+        description: form.value.description || undefined
+      };
+      submitting.value = true;
       try {
-        await request.post('/plant/monitor-site/create', {
-          name: form.value.name,
-          code: form.value.code,
-          placeName: form.value.placeName || undefined,
-          placeCode: form.value.placeCode || undefined,
-          longitude: form.value.longitude ? parseFloat(form.value.longitude) : undefined,
-          latitude: form.value.latitude ? parseFloat(form.value.latitude) : undefined,
-          altitude: form.value.altitude ? parseFloat(form.value.altitude) : undefined,
-          description: form.value.description || undefined
-        });
-        uni.showToast({ title: '创建成功', icon: 'success' });
+        const offlineRecord = {
+          module: 'plant' as const,
+          apiType: 'monitor-site',
+          title: `植物样地 · ${payload.name}`,
+          subtitle: `${payload.code}${payload.placeName ? ` | ${payload.placeName}` : ''}`,
+          payload
+        };
+        notifyReviewSaved(await saveForReview(offlineRecord, owner, draft.clientRecordId.value));
+        draft.clearUsedDraft();
+        draft.clientRecordId.value = newSubmissionId();
         showModal.value = false;
         form.value = { name: '', code: '', placeName: '', placeCode: '', longitude: '', latitude: '', altitude: '', description: '' };
-        fetchList();
-      } catch (e) {
-        uni.showToast({ title: '创建失败', icon: 'none' });
-      }
+      } catch (e: any) {
+        uni.showToast({ title: e?.message || '提交失败', icon: 'none' });
+      } finally { submitting.value = false; }
     };
 
     const goToQuadrat = (item: SiteItem) => {
@@ -222,14 +244,23 @@ export default defineComponent({
       });
     };
 
-    onMounted(() => { fetchList(); });
+    onMounted(() => {
+      const page = getCurrentPages().slice(-1)[0] as any;
+      draft.initialize((page?.$page?.options || page?.options)?.resume === '1');
+      fetchList();
+    });
 
-    return { loading, searchQuery, showModal, list, filteredList, form, fetchGps, handleCreate, goToQuadrat };
+    return { referenceDate, referenceError, fetchList, draftAvailable: draft.available,
+      savingDraft: draft.saving, saveDraft: draft.save, restoreDraft: draft.restore, loading, submitting, searchQuery, showModal, list, filteredList, form, fetchGps, handleCreate, goToQuadrat };
   }
 });
 </script>
 
 <style scoped>
+.local-reference { padding: 12rpx 24rpx; font-size: 24rpx; color: #47644f; }
+.local-reference text { display: block; }
+.local-reference button { margin: 8rpx 0; }
+
 .page-root { display: flex; flex-direction: column; height: 100vh; background: #f7fbfa; }
 
 /* 顶部 Banner */

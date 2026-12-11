@@ -122,17 +122,6 @@ public class PlantMonitorRecordServiceImpl implements PlantMonitorRecordService 
             if (site == null) {
                 throw exception(PLANT_MONITOR_SITE_NOT_EXISTS);
             }
-            if (site.getType() == null) {
-                if (createReqVO.getType() == null) {
-                    throw ServiceExceptionUtil.invalidParamException(
-                            "样地监测类型(type)为空，且当前监测记录未传 type，无法确定监测层级");
-                }
-                log.info("[createMonitorRecord] site.type is null, keep record.type={}", createReqVO.getType());
-            } else if (createReqVO.getType() != null && !createReqVO.getType().equals(site.getType())) {
-                log.warn("[createMonitorRecord] record.type={} != site.type={}, overriding with site.type",
-                        createReqVO.getType(), site.getType());
-                createReqVO.setType(site.getType());
-            }
         }
 
         if (createReqVO.getQuadratId() == null && StrUtil.isNotBlank(createReqVO.getQuadratCode())
@@ -144,7 +133,8 @@ public class PlantMonitorRecordServiceImpl implements PlantMonitorRecordService 
             createReqVO.setQuadratId(quadratId);
         }
 
-        // 放宽校验：方案B 允许仅填写基础信息（siteId/quadratId 可为空）
+        createReqVO.setType(resolveMonitoringType(createReqVO.getType(), createReqVO.getSiteId(),
+                createReqVO.getQuadratId()));
 
         // 任务管理功能已停用，强制设置任务ID为null
         // if (createReqVO.getTaskId() != null) {
@@ -212,6 +202,36 @@ public class PlantMonitorRecordServiceImpl implements PlantMonitorRecordService 
         return record.getId();
     }
 
+    // 同一样地可包含乔木、灌木和草本层，记录类型以所选样方为准，不能被样地默认类型覆盖。
+    Integer resolveMonitoringType(Integer requestedType, Long siteId, Long quadratId) {
+        Integer type = requestedType;
+        if (quadratId != null) {
+            PlantQuadratDO quadrat = quadratMapper.selectById(quadratId);
+            if (quadrat == null) {
+                throw exception(PLANT_QUADRAT_NOT_EXISTS);
+            }
+            if (siteId != null && !siteId.equals(quadrat.getSiteId())) {
+                throw exception(PLANT_MONITOR_RECORD_SITE_QUADRAT_MISMATCH);
+            }
+            if (quadrat.getType() != null) {
+                if (type != null && !type.equals(quadrat.getType())) {
+                    throw ServiceExceptionUtil.invalidParamException("监测类型与所选样方层级不一致，请重新选择样方");
+                }
+                type = quadrat.getType();
+            }
+        }
+        if (type == null && siteId != null) {
+            PlantMonitorSiteDO site = siteMapper.selectById(siteId);
+            if (site != null) {
+                type = site.getType();
+            }
+        }
+        if (type == null || type < 1 || type > 3) {
+            throw ServiceExceptionUtil.invalidParamException("监测类型必须为乔木、灌木或草本");
+        }
+        return type;
+    }
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateMonitorRecord(@Valid PlantMonitorRecordUpdateReqVO updateReqVO) {
@@ -259,18 +279,11 @@ public class PlantMonitorRecordServiceImpl implements PlantMonitorRecordService 
             if (site == null) {
                 throw exception(PLANT_MONITOR_SITE_NOT_EXISTS);
             }
-            if (site.getType() == null) {
-                if (updateReqVO.getType() == null) {
-                    throw ServiceExceptionUtil.invalidParamException(
-                            "样地监测类型(type)为空，且当前监测记录未传 type，无法确定监测层级");
-                }
-                log.info("[updateMonitorRecord] site.type is null, keep record.type={}", updateReqVO.getType());
-            } else if (updateReqVO.getType() != null && !updateReqVO.getType().equals(site.getType())) {
-                log.warn("[updateMonitorRecord] record.type={} != site.type={}, overriding with site.type",
-                        updateReqVO.getType(), site.getType());
-                updateReqVO.setType(site.getType());
-            }
         }
+
+        Long quadratId = updateReqVO.getQuadratId() != null ? updateReqVO.getQuadratId()
+                : (existedRecord != null ? existedRecord.getQuadratId() : null);
+        updateReqVO.setType(resolveMonitoringType(updateReqVO.getType(), updateReqVO.getSiteId(), quadratId));
 
         // 记录关键入参，便于定位 monitorTime 未落库问题
         log.info("[update] START id={}, type={}, monitorTime(raw)={}", updateReqVO.getId(), updateReqVO.getType(),

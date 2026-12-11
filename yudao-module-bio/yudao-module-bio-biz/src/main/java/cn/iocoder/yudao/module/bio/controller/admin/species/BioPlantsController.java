@@ -89,6 +89,13 @@ public class BioPlantsController {
         return success(BioPlantsConvert.INSTANCE.convertPage(pageResult));
     }
 
+    @GetMapping("/facets")
+    @Operation(summary = "获得植物名录分类及完整数量")
+    @PreAuthorize("@ss.hasPermission('bio:plants:query')")
+    public CommonResult<List<SpeciesCatalogFacetVO>> getPlantsFacets(@Valid BioPlantsPageReqVO req) {
+        return success(bioPlantsService.getPlantsFacets(req));
+    }
+
     @GetMapping("/export-excel")
     @Operation(summary = "导出植物信息 Excel")
     @PreAuthorize("@ss.hasPermission('bio:plants:export')")
