@@ -49,6 +49,8 @@
         <button class="login-btn" hover-class="btn-hover" @click="handleLogin" :loading="loading">
           安全登录
         </button>
+        <button class="trial-entry" :disabled="loading" @click="openTrial">离线试采 · 动物 / 植物 / 环境</button>
+        <text class="trial-hint">无网络可试填、拍照和定位。试采只保存在本机。</text>
       </view>
     </view>
     
@@ -60,6 +62,7 @@
 <script lang="ts">
 import { defineComponent, ref, onMounted } from 'vue';
 import { useAuthStore } from '@/store/auth';
+import { accountScope } from '@/utils/account-scope';
 import { request } from '@/utils/request';
 
 export default defineComponent({
@@ -81,17 +84,23 @@ export default defineComponent({
     const tenantLoading = ref(false);
     const tenantError = ref('');
 
+    const openTrial = () => {
+      if (loading.value) return;
+      uni.navigateTo({ url: '/pages/offline/trial' });
+    };
+
     const loadTenants = async () => {
+      if (tenantLoading.value || accountScope()) return;
       tenantLoading.value = true;
       tenantError.value = '';
       try {
         const list = await request.get<Array<{ id: number; name: string; logo?: string }>>(
-          '/system/tenant/simple-list'
+          '/system/tenant/simple-list', undefined, { silent: true }
         );
         tenants.value = Array.isArray(list) ? list : [];
         tenantNames.value = tenants.value.map(t => t.name);
         if (tenants.value.length > 0) {
-          const storedTenantIndex = tenants.value.findIndex(t => t.id === authStore.tenantId);
+          const storedTenantIndex = tenants.value.findIndex(t => String(t.id) === String(authStore.tenantId));
           tenantIndex.value = storedTenantIndex >= 0 ? storedTenantIndex : 0;
           selectedTenant.value = tenants.value[tenantIndex.value];
           authStore.setTenants(tenants.value);
@@ -114,6 +123,11 @@ export default defineComponent({
     };
 
     onMounted(() => {
+      // A failed tenant lookup must never reset the owner of offline data.
+      if (accountScope()) {
+        uni.reLaunch({ url: '/pages/index/index' });
+        return;
+      }
       loadTenants();
     });
 
@@ -127,6 +141,7 @@ export default defineComponent({
     };
 
     const handleLogin = async () => {
+      if (loading.value) return;
       if (!selectedTenant.value) {
         uni.showToast({
           title: '请先加载并选择所属监测机构',
@@ -151,6 +166,7 @@ export default defineComponent({
         });
 
         // 保存登录凭证
+        authStore.setUserInfo(null);
         authStore.setToken(data.accessToken, data.refreshToken);
         
         // 2. 发起获取用户权限及详情请求
@@ -175,7 +191,7 @@ export default defineComponent({
           });
         }, 1200);
       } catch (err) {
-        console.error('登录失败详情:', err);
+        if (!accountScope()) authStore.clearAuth();
       } finally {
         loading.value = false;
       }
@@ -192,7 +208,7 @@ export default defineComponent({
       tenantError,
       loadTenants,
       onTenantChange,
-      handleLogin
+      openTrial, handleLogin
     };
   }
 });
@@ -202,8 +218,10 @@ export default defineComponent({
 .login-container {
   position: relative;
   width: 100vw;
-  height: 100vh;
-  overflow: hidden;
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: calc(30rpx + env(safe-area-inset-top)) 0 calc(56rpx + env(safe-area-inset-bottom));
+  overflow-x: hidden;
   background-color: #e8e8e8;
   display: flex;
   flex-direction: column;
@@ -213,6 +231,8 @@ export default defineComponent({
 
 .header-bg {
   position: absolute;
+  pointer-events: none;
+  overflow: hidden;
   top: 0;
   left: 0;
   width: 100%;
@@ -380,4 +400,7 @@ export default defineComponent({
   font-size: 22rpx;
   color: #7f8c8d;
 }
+.trial-entry { margin-top: 22rpx; color: #1c634a; background: #e8f4ec; font-size: 27rpx; font-weight: 600; border-radius: 16rpx; line-height: 78rpx; }
+.trial-entry::after { border: 0; }
+.trial-hint { display: block; color: #536b63; font-size: 23rpx; line-height: 1.6; margin-top: 14rpx; }
 </style>

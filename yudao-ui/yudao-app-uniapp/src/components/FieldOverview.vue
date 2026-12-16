@@ -22,8 +22,16 @@
       <view @click="$emit('tab', 'map')"><view class="shortcut-icon map-icon"><uni-icons type="map" size="24" color="#3c7f91" /></view><text>野外地图</text></view>
       <view @click="openSubmissions()"><view class="shortcut-icon submissions-icon"><uni-icons type="list" size="24" color="#a17a35" /></view><text>我的提交</text></view>
     </view>
-    <view class="field-section-head"><text class="field-heading">继续采集</text><text class="field-caption">{{ drafts.length }} 份本地草稿</text></view>
-    <view v-if="!drafts.length" class="field-card empty-draft"><view class="draft-icon"><uni-icons type="compose" size="26" color="#6c886a" /></view><view><text>下一次发现，从这里开始</text><text class="field-caption">填写时保存草稿，随时回来继续。</text></view></view>
+    <view class="field-section-head"><text class="field-heading">继续采集</text><text class="field-caption">{{ drafts.length + legacyDrafts.length + fieldDrafts.length }} 份本地草稿</text></view>
+    <view v-if="!drafts.length && !fieldDrafts.length && !legacyDrafts.length" class="field-card empty-draft"><view class="draft-icon"><uni-icons type="compose" size="26" color="#6c886a" /></view><view><text>下一次发现，从这里开始</text><text class="field-caption">填写时保存草稿，随时回来继续。</text></view></view>
+    <view v-for="item in fieldDrafts.slice(0, 3)" :key="item.id" class="field-card draft-row" @click="resumeField(item)">
+      <view class="draft-icon"><uni-icons type="compose" size="25" color="#3b704e" /></view>
+      <view class="row-content"><text class="row-title">{{ item.label }}</text>
+        <text class="field-caption">{{ item.hint || '本机草稿' }}{{ item.hasPhoto ? ' · 含照片' : '' }}{{ item.awaitingReceipt ? ' · 待核对' : '' }}</text>
+        <text class="recent-time">{{ formatDate(item.updated) }}</text>
+      </view><uni-icons type="right" size="15" color="#839482" />
+    </view>
+    <view v-if="legacyDrafts.length || fieldDrafts.length > 3" class="field-card draft-row" @click="openOffline">查看同步中心的全部草稿 ›</view>
     <view v-for="draft in drafts" :key="draft.key" class="field-card draft-row" @click="resumeDraft(draft)"><image v-if="draft.form.samplePhoto && !failedDraftPhotos[draft.key]" class="draft-photo" :src="draft.form.samplePhoto" mode="aspectFill" @error="failedDraftPhotos[draft.key] = true" /><view v-else class="draft-icon"><uni-icons type="compose" size="25" color="#3b704e" /></view><view class="row-content"><text class="draft-label">本地草稿 · {{ plantType(draft.type) }}</text><text class="row-title">{{ plantType(draft.type) }}调查</text><text class="field-caption">{{ draft.quadrat?.name || '尚未选择样方' }}</text><text class="recent-time">{{ formatDate(draft.updatedAt) }}</text></view><uni-icons type="right" size="15" color="#839482" /></view>
     <view class="field-section-head"><text class="field-heading">数据同步</text><text class="field-link" @click="openOffline">同步中心 · 下载离线资料 ›</text></view>
     <view class="field-card sync-panel"><view class="row-content"><text class="row-title">{{ offlineCount ? `${offlineCount} 条采集记录等待上传` : '本机暂无待上传记录' }}</text><text class="field-caption">{{ offlineCount ? '上传成功后进入管理端审核。' : '已提交记录的审核进度可在「我的提交」查看。' }}</text></view><button class="sync-action" :disabled="!online || !offlineCount || syncing" :loading="syncing" @click="$emit('sync')">{{ syncing ? '同步中' : '同步' }}</button></view>
@@ -39,10 +47,15 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { appSubmissionApi, type MySubmission } from '@/api/app/submission';
+import { listSurveyDrafts } from '@/utils/survey-draft';
+import { listWork, type DraftInfo } from '@/utils/draft-db';
+import { accountScope } from '@/utils/account-scope';
 import { listPlantDrafts, type PlantDraft } from '@/utils/plant-draft';
 import type { OfflineRecord } from '@/utils/offline';
 const props = defineProps<{ tenantName: string; nickname?: string; online: boolean; offlineCount: number; offlineQueue: OfflineRecord[]; syncing: boolean; refreshKey: number }>();
 defineEmits<{ (event: 'tab', value: 'home' | 'species' | 'survey' | 'map' | 'my'): void; (event: 'sync'): void }>();
+const fieldDrafts = ref<DraftInfo[]>([]);
+const legacyDrafts = ref<ReturnType<typeof listSurveyDrafts>>([]);
 const drafts = ref<PlantDraft[]>([]), recent = ref<MySubmission[]>([]);
 const failedDraftPhotos = ref<Record<string, boolean>>({});
 const pending = ref<number | null>(null), rejected = ref<number | null>(null), loading = ref(false), error = ref(''), showQueue = ref(false);
@@ -56,17 +69,28 @@ const formatDate = (value: string | number) => {
 };
 const openSubmissions = (status?: number) => uni.navigateTo({ url: '/pages/submission/list' + ([0, 1, 2].includes(status!) ? `?status=${status}` : '') });
 const openOffline = () => uni.navigateTo({ url: '/pages/offline/list' });
+const resumeField = (item: DraftInfo) => {
+  if (item.scope !== accountScope() || !/^\/pages\/(animal\/record|environment\/record|plant\/(site|quadrat|record))(\?|$)/.test(item.path)) return;
+  uni.navigateTo({ url: item.path + (item.path.includes('?') ? '&' : '?') + 'workId=' + encodeURIComponent(item.id) });
+};
 const resumeDraft = (draft: PlantDraft) => uni.navigateTo({ url: `/pages/plant/record?type=${draft.type}&draft=1${draft.editId ? `&id=${draft.editId}` : ''}` });
 const statusText = (status: number) => ({ 0: '待审核', 1: '已通过', 2: '已退回', 3: '处理中' }[status] || '未知状态');
 const statusClass = (status: number) => ({ 0: 'pending', 1: 'approved', 2: 'rejected' }[status] || '');
 let revision = 0;
 const load = async () => {
   const current = ++revision;
-  try { drafts.value = listPlantDrafts(); } catch { drafts.value = []; }
+  const owner = accountScope();
+  try {
+    drafts.value = listPlantDrafts();
+    legacyDrafts.value = listSurveyDrafts();
+    const rows = owner ? await listWork(owner) : [];
+    if (current !== revision || owner !== accountScope()) return;
+    fieldDrafts.value = rows.filter(row => row.state === 'editing');
+  } catch { fieldDrafts.value = []; }
   pending.value = null; rejected.value = null; error.value = '';
   if (!props.online) { recent.value = []; loading.value = false; error.value = '当前离线，联网后可查看审核进度。'; return; }
   loading.value = true;
-  const results = await Promise.allSettled([appSubmissionApi.getMyPage({ status: 0, pageNo: 1, pageSize: 1 }), appSubmissionApi.getMyPage({ status: 2, pageNo: 1, pageSize: 1 }), appSubmissionApi.getMyPage({ pageNo: 1, pageSize: 4 })]);
+  const results = await Promise.allSettled([appSubmissionApi.getMyPage({ status: 0, pageNo: 1, pageSize: 1 }, true), appSubmissionApi.getMyPage({ status: 2, pageNo: 1, pageSize: 1 }, true), appSubmissionApi.getMyPage({ pageNo: 1, pageSize: 4 }, true)]);
   if (current !== revision) return;
   pending.value = results[0].status === 'fulfilled' ? results[0].value.total : null;
   rejected.value = results[1].status === 'fulfilled' ? results[1].value.total : null;

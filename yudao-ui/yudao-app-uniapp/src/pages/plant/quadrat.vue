@@ -61,13 +61,21 @@
     </view>
 
     <!-- 新建弹窗 -->
-    <view class="modal-mask" v-if="showModal" @click.self="showModal = false">
+    <view class="modal-mask" v-if="showModal" @click.self="closeModal">
       <view class="modal-box">
         <view class="modal-header">
           <text class="modal-title">新建样方</text>
-          <text class="modal-close" @click="showModal = false">✕</text>
+          <text class="modal-close" @click="closeModal">✕</text>
         </view>
         <view class="modal-body">
+          <FieldStatus :work="work" :busy="savingDraft || submitting" photo location reference="样地现场编号（可选）" @save="saveDraft" />
+          <view v-if="!work.trial && standalone" class="form-item">
+            <text class="form-label">关联样地 *</text>
+            <picker v-if="sites.length" :range="sites" range-key="name" @change="pickSite">
+              <view class="input-wrap">{{ siteName || '请选择已审核的样地' }}</view>
+            </picker>
+            <button v-else size="mini" @click="loadSites">加载样地 · 也可先存草稿</button>
+          </view>
           <view class="form-item">
             <text class="form-label">样方类型 *</text>
             <view class="type-picker">
@@ -102,9 +110,9 @@
           </view>
         </view>
         <view class="modal-footer">
-          <button class="btn-cancel" @click="showModal = false">取消</button>
-          <button size="mini" :disabled="submitting || savingDraft" @click="saveDraft">保存草稿</button>
-          <button class="btn-submit" :loading="submitting" :disabled="submitting" @click="handleCreate">提交审核</button>
+          <button class="btn-cancel" :disabled="submitting || savingDraft" @click="closeModal">取消</button>
+          <button v-if="!work.trial" class="btn-cancel" :disabled="submitting || savingDraft" @click="handleCreate(true)">仅存手机</button>
+          <button class="btn-submit" :loading="submitting" :disabled="submitting || savingDraft" @click="handleCreate(false)">{{ work.trial ? '保存试采' : '提交审核' }}</button>
         </view>
       </view>
     </view>
@@ -112,8 +120,10 @@
 </template>
 
 <script lang="ts">
+import FieldStatus from '@/components/FieldStatus.vue';
+import { siteReferences } from '@/utils/offline-reference';
 import { defineComponent, ref, computed, onMounted } from 'vue';
-import { newSubmissionId, notifyReviewSaved, saveForReview } from '@/utils/offline';
+import { notifyReviewSaved, saveForReview } from '@/utils/offline';
 import { accountScope } from '@/utils/account-scope';
 import { useSurveyDraft } from '@/utils/survey-draft';
 import { quadratReferences } from '@/utils/offline-reference';
@@ -132,6 +142,7 @@ interface QuadratItem {
 
 export default defineComponent({
   name: 'PlantQuadrat',
+  components: { FieldStatus },
   setup() {
     const loading = ref(false);
     const submitting = ref(false);
@@ -147,11 +158,42 @@ export default defineComponent({
     });
 
     const owner = accountScope();
+    const page = getCurrentPages().slice(-1)[0] as any;
+    const opts = page?.$page?.options || page?.options || {};
+    const standalone = !Number(opts.siteId);
+    const sites = ref<any[]>([]);
+    const pickSite = (event: any) => {
+      const chosen = sites.value[Number(event.detail.value)];
+      if (!chosen) return;
+      siteId.value = Number(chosen.id);
+      siteName.value = chosen.name || '';
+      siteCode.value = chosen.code || '';
+    };
+    const loadSites = async () => {
+      if (!owner || accountScope() !== owner) return;
+      try {
+        const result = await siteReferences();
+        if (owner === accountScope()) sites.value = result.data;
+      } catch {
+        uni.showToast({ title: '请先下载离线样地资料或联网重试', icon: 'none' });
+      }
+    };
+
     const referenceDate = ref(0), referenceError = ref('');
     const draft = useSurveyDraft(owner, () => 'plant:quadrat:' + siteId.value,
-      () => `/pages/plant/quadrat?siteId=${siteId.value}&siteName=${encodeURIComponent(siteName.value)}&siteCode=${encodeURIComponent(siteCode.value)}`,
+      () => standalone ? '/pages/plant/quadrat?newForm=1' : `/pages/plant/quadrat?siteId=${siteId.value}&siteName=${encodeURIComponent(siteName.value)}&siteCode=${encodeURIComponent(siteCode.value)}`,
       () => '植物样方 · ' + (form.value.name || '未命名样方'),
-      () => form.value, data => { form.value = data; showModal.value = true; });
+      () => ({ ...form.value, linkedSite: { id: siteId.value, name: siteName.value, code: siteCode.value } }),
+      data => {
+        const { linkedSite, ...restored } = data;
+        if (standalone && linkedSite) {
+          siteId.value = linkedSite.id;
+          siteName.value = linkedSite.name;
+          siteCode.value = linkedSite.code;
+        }
+        form.value = restored;
+        showModal.value = true;
+      });
 
     const filteredList = computed(() => {
       if (!searchQuery.value) return list.value;
@@ -173,7 +215,7 @@ export default defineComponent({
     };
 
     const fetchList = async () => {
-      if (!siteId.value) return;
+      if (!owner || accountScope() !== owner || !siteId.value) return;
       loading.value = true;
       try {
         const result = await quadratReferences(siteId.value);
@@ -187,13 +229,25 @@ export default defineComponent({
       }
     };
 
-    const openModal = () => {
+    const closeModal = async () => {
+      if (submitting.value || draft.saving.value) return;
+      if (await draft.closeForm()) showModal.value = false;
+    };
+    const openModal = async () => {
+      if (showModal.value || submitting.value || !await draft.closeForm()) return;
       form.value = { type: 1, name: '', code: '', length: '', width: '', description: '' };
+      if (standalone) { siteId.value = 0; siteName.value = siteCode.value = ''; }
+      await draft.initialize({ trial: opts.trial });
       showModal.value = true;
     };
 
-    const handleCreate = async () => {
+    const handleCreate = async (local = false) => {
       if (submitting.value || draft.saving.value) return;
+      if (draft.work.trial) return draft.save();
+      if (!siteId.value || (standalone && !sites.value.some(site => Number(site.id) === siteId.value))) {
+        uni.showToast({ title: '请先选择已审核的样地', icon: 'none' });
+        return;
+      }
       if (!form.value.name || !form.value.code || !form.value.length || !form.value.width) {
         uni.showToast({ title: '名称、编码、长宽必填', icon: 'none' });
         return;
@@ -215,6 +269,7 @@ export default defineComponent({
       };
       submitting.value = true;
       try {
+        if (!await draft.beginSubmit(!local)) return;
         const offlineRecord = {
           module: 'plant' as const,
           apiType: 'quadrat',
@@ -222,27 +277,26 @@ export default defineComponent({
           subtitle: `${siteName.value || siteCode.value} | ${payload.code}`,
           payload
         };
-        notifyReviewSaved(await saveForReview(offlineRecord, owner, draft.clientRecordId.value));
-        draft.clearUsedDraft();
-        draft.clientRecordId.value = newSubmissionId();
+        notifyReviewSaved(await saveForReview(offlineRecord, owner, draft.clientRecordId.value, local, draft.files));
+        if (await draft.finish() === false) return;
         showModal.value = false;
+        if (opts.workId || opts.newForm) uni.navigateBack();
       } catch (e: any) {
         uni.showToast({ title: e?.message || '提交失败', icon: 'none' });
       } finally { submitting.value = false; }
     };
 
-    onMounted(() => {
-      const pages = getCurrentPages();
-      const page = pages[pages.length - 1] as any;
-      const opts = page?.$page?.options || page?.options || {};
+    onMounted(async () => {
       siteId.value = parseInt(opts.siteId) || 0;
       siteName.value = decodeURIComponent(opts.siteName || '');
       siteCode.value = decodeURIComponent(opts.siteCode || '');
-      draft.initialize(opts.resume === '1');
-      fetchList();
+      if (owner && standalone) void loadSites();
+      if (owner && !standalone) void fetchList();
+      await draft.initialize(opts);
+      if (opts.newForm || opts.workId) showModal.value = true;
     });
 
-    return { referenceDate, referenceError, fetchList, draftAvailable: draft.available,
+    return { work: draft.work, closeModal, standalone, sites, pickSite, loadSites, referenceDate, referenceError, fetchList, draftAvailable: draft.available,
       savingDraft: draft.saving, saveDraft: draft.save, restoreDraft: draft.restore, loading, submitting, showModal, list, searchQuery, filteredList, siteName, siteCode, form, computedArea, getTypeName, openModal, handleCreate };
   }
 });
@@ -331,7 +385,7 @@ export default defineComponent({
 .modal-header { display: flex; justify-content: space-between; align-items: center; padding: 32rpx 32rpx 16rpx; }
 .modal-title { font-size: 32rpx; font-weight: 700; color: #1b5e20; }
 .modal-close { font-size: 36rpx; color: #999; padding: 10rpx; }
-.modal-body { flex: 1; padding: 0 32rpx 20rpx; overflow-y: auto; }
+.modal-body { flex: 1; min-height: 0; padding: 0 32rpx 20rpx; overflow-y: auto; }
 .modal-footer { display: flex; gap: 20rpx; padding: 20rpx 32rpx 40rpx; }
 .btn-cancel { flex: 1; background: #f5f5f5; color: #666; border: none; border-radius: 16rpx; height: 84rpx; line-height: 84rpx; font-size: 28rpx; }
 .btn-submit { flex: 1; background: linear-gradient(135deg, #2e7d32, #43a047); color: #fff; border: none; border-radius: 16rpx; height: 84rpx; line-height: 84rpx; font-size: 28rpx; font-weight: 600; }
@@ -346,4 +400,5 @@ export default defineComponent({
 .type-picker { display: flex; gap: 16rpx; }
 .type-opt { flex: 1; text-align: center; padding: 18rpx 0; border-radius: 12rpx; background: #f5f5f5; font-size: 26rpx; color: #666; border: 2px solid transparent; }
 .type-opt.active { background: #e8f5e9; color: #1b5e20; border-color: #2e7d32; font-weight: 600; }
+.modal-footer button { padding: 0 10rpx; min-width: 0; font-size: 26rpx; }
 </style>

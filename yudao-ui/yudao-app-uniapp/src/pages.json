@@ -17,6 +17,14 @@
       }
     },
     {
+      "path": "pages/offline/trial",
+      "style": {
+        "navigationBarTitleText": "离线试采",
+        "navigationBarBackgroundColor": "#ffffff",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
       "path": "pages/index/index",
       "style": {
         "navigationBarTitleText": "监测调查",

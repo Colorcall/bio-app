@@ -2,9 +2,10 @@
   <view class="offline-page">
     <view class="notice">
       <text class="heading">同步中心</text>
-      <text>当前账号有 {{ records.length }} 条记录等待同步或确认。草稿和下载资料存放在本机。</text>
+      <text>当前账号有 {{ records.length }} 条记录等待同步或确认。草稿和下载资料保存在本机。只有本人确认的记录才会在联网后尝试一次，须打开应用。</text>
       <text v-if="hasLegacy" class="warning">本机保留了旧版暂存，缺少账号及机构信息，请联系管理员核对归属。</text>
     </view>
+    <DraftShelf v-if="accountScope()" ref="shelf" :locked="busy" />
     <view class="offline-card">
       <view class="card-top"><text class="title">离线资料</text>
         <button size="mini" class="primary" :disabled="busy || !!downloading" @click="download()">下载全部</button>
@@ -18,7 +19,7 @@
       </view>
     </view>
     <view v-if="drafts.length || plantDrafts.length" class="offline-card">
-      <text class="title">草稿 · {{ drafts.length + plantDrafts.length }} 份</text>
+      <text class="title">旧版草稿 · {{ drafts.length + plantDrafts.length }} 份</text>
       <view v-for="draft in drafts" :key="draft.key" class="compact-row">
         <view><text class="small-title">{{ draft.title }}</text><text class="saved-time">{{ formatTime(draft.savedAt) }}</text></view>
         <button size="mini" @click="openDraft(draft.route)">继续填写</button>
@@ -38,12 +39,15 @@
       <text v-if="record.lastAttempt" class="saved-time">上次尝试 {{ formatTime(record.lastAttempt) }}</text>
       <text v-if="progress?.localId === record.localId && progress.stage === 'submission'" class="saved-time">正在确认提交结果…</text>
       <text v-else-if="record.attachmentsTotal" class="saved-time">附件已上传 {{ progress?.localId === record.localId ? progress.uploaded : record.attachmentsUploaded }} / {{ record.attachmentsTotal }}</text>
+      <text v-if="record.syncOnReconnect" class="saved-time">已确认联网后同步一次，可随时取消。</text>
+      <text v-if="record.awaitingReceipt" class="warning">上次提交结果待核对，请先查看“我的数据提交”。</text>
       <text v-if="record.error" class="warning">{{ record.error }}</text>
       <view class="actions">
         <button size="mini" :disabled="busy || !!editing" @click="expanded = expanded === record.localId ? '' : record.localId">{{ expanded === record.localId ? '收起' : '查看数据' }}</button>
-        <button size="mini" :disabled="busy || !!editing || record.awaitingReceipt" @click="edit(record)">修改</button>
-        <button size="mini" class="danger" :disabled="busy || !!editing || record.awaitingReceipt" @click="remove(record)">删除</button>
-        <button size="mini" class="primary" :disabled="busy || !!editing" @click="sync(record)">{{ record.awaitingReceipt ? '确认提交' : '同步审核' }}</button>
+        <button size="mini" :disabled="busy || !!editing || record.awaitingReceipt || record.syncOnReconnect" @click="edit(record)">修改</button>
+        <button size="mini" class="danger" :disabled="busy || !!editing || record.awaitingReceipt || record.syncOnReconnect" @click="remove(record)">删除</button>
+        <button v-if="!record.awaitingReceipt" size="mini" :disabled="busy || !!editing" @click="defer(record)">{{ record.syncOnReconnect ? '取消自动同步' : '联网后同步' }}</button>
+        <button v-if="!record.syncOnReconnect" size="mini" class="primary" :disabled="busy || !!editing" @click="sync(record)">{{ record.awaitingReceipt ? '核对后重试' : '同步审核' }}</button>
       </view>
       <view v-if="expanded === record.localId" class="record-fields">
         <template v-if="editing === record.localId">
@@ -74,13 +78,16 @@
         </view>
       </view>
     </view>
-    <button v-if="records.length" class="primary sync-all" :disabled="busy || !!editing" :loading="busy" @click="sync()">同步全部 {{ records.length }} 条</button>
+    <button v-if="eligible.length" class="primary sync-all" :disabled="busy || !!editing" :loading="busy" @click="sync()">同步可提交的 {{ eligible.length }} 条</button>
     <button class="view-submissions" @click="openSubmissions">查看已提交审核的数据</button>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue';
+import DraftShelf from '@/components/DraftShelf.vue';
+import { scheduleOnce } from '@/utils/offline';
+const shelf = ref<InstanceType<typeof DraftShelf>>();
 import { onShow } from '@dcloudio/uni-app';
 import { getOfflineRecords, hasUnassignedOfflineRecords, updateOfflineRecord, removeOfflineRecord, syncOfflineRecords, checkOnline, type OfflineRecord, type SyncProgress } from '@/utils/offline';
 import { offlineFields, setOfflineField, type OfflineField } from '@/utils/offline-fields';
@@ -90,6 +97,7 @@ import { downloadReference, referenceGroups, readReference, type ReferenceKind }
 import { listSurveyDrafts } from '@/utils/survey-draft';
 import { listPlantDrafts, type PlantDraft } from '@/utils/plant-draft';
 const records = ref<OfflineRecord[]>([]), loading = ref(false), busy = ref(false), error = ref('');
+const eligible = computed(() => records.value.filter(r => !r.syncOnReconnect && !r.awaitingReceipt));
 const expanded = ref(''), editing = ref(''), draftTitle = ref(''), draftSubtitle = ref('');
 const draftFields = ref<OfflineField[]>([]), failedImages = ref<Record<string, boolean>>({});
 const auth = useAuthStore();
@@ -104,6 +112,8 @@ const formatTime = (value: number) => new Date(value).toLocaleString();
 const confirm = (title: string, content: string) => new Promise<boolean>(resolve => uni.showModal({ title, content, success: result => resolve(!!result.confirm), fail: () => resolve(false) }));
 async function load() {
   const owner = accountScope();
+  if (!owner) return;
+  void shelf.value?.refresh();
   loading.value = true; error.value = '';
   try {
     drafts.value = listSurveyDrafts();
@@ -186,6 +196,20 @@ async function remove(record: OfflineRecord) {
   } catch (e: any) { uni.showToast({ title: e.message || '删除失败', icon: 'none' }); }
   finally { busy.value = false; }
 }
+async function defer(record: OfflineRecord) {
+  if (busy.value || editing.value || record.awaitingReceipt) return;
+  busy.value = true;
+  try {
+    const enable = !record.syncOnReconnect;
+    if (enable && !await confirm('联网后同步一次？',
+      '将以当前账号提交「' + record.title + ' · ' + record.subtitle + '」。网络可用且应用在前台时会尝试一次，成功后从待同步列表移除。')) return;
+    await scheduleOnce(record, enable);
+    await load();
+    if (enable) uni.$emit('field:reconnect');
+  } catch (e: any) { uni.showToast({ title: e.message || '请刷新后重试', icon: 'none' }); }
+  finally { busy.value = false; }
+}
+
 async function sync(record?: OfflineRecord) {
   if (busy.value) return;
   busy.value = true;
@@ -195,10 +219,15 @@ async function sync(record?: OfflineRecord) {
       return;
     }
     const owner = requireAccountScope();
-    if (!await checkOnline()) throw new Error('当前无网络，本地记录仍保留');
-    if (!await confirm('确认提交审核？', `将以当前账号“${auth.userInfo?.username || '已登录账号'}”提交 ${record ? 1 : records.value.length} 条记录。请确认数据属于当前机构；成功后从本地待同步列表移除，失败的继续保留。`)) return;
+    const selected = record ? [record] : [...eligible.value];
+    if (!selected.length || selected.some(item => item.owner !== owner)) return;
+    if (!await checkOnline()) throw new Error('当前无网络，可逐条选择联网后同步');
+    const title = record?.awaitingReceipt ? '确认上次未送达？' : '确认提交审核？';
+    const action = record?.awaitingReceipt ? '请先核对我的数据提交。仅在确认未收到时沿用原编号重试。' : '';
+    if (!await confirm(title, action + '将以当前账号“' + (auth.userInfo?.username || '已登录账号') +
+        '”提交 ' + selected.length + ' 条记录，成功后从待同步列表移除。')) return;
     assertAccountScope(owner);
-    const result = await syncOfflineRecords(record ? [record.localId] : undefined, update => {
+    const result = await syncOfflineRecords(selected.map(item => item.localId), update => {
       if (owner === accountScope()) progress.value = update;
     });
     await load();
@@ -208,6 +237,8 @@ async function sync(record?: OfflineRecord) {
 }
 const openSubmissions = () => uni.navigateTo({ url: '/pages/submission/list' });
 onShow(load);
+onMounted(() => uni.$on('field:synced', load));
+onBeforeUnmount(() => uni.$off('field:synced', load));
 watch(accountScope, () => {
   records.value = []; drafts.value = []; plantDrafts.value = [];
   downloaded.value = {}; downloadErrors.value = {}; hasLegacy.value = false;
@@ -230,7 +261,7 @@ watch(accountScope, () => {
 .compact-row button,.card-top button { flex-shrink: 0; margin: 0; }
 .small-title { display: block; font-size: 25rpx; color: #2a4836; }
 .subtitle,.saved-time { color: #718377; }.saved-time { font-size: 22rpx; }
-.actions { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 20rpx; }
+.actions { display: flex; flex-wrap: wrap; flex-wrap: wrap; gap: 12rpx; margin-top: 20rpx; }
 .actions button { margin: 0; font-size: 24rpx; }.primary { background: #2e714e; color: #fff; }.danger,.error { color: #b33939; }
 .field { padding: 18rpx 0; border-bottom: 1rpx solid #edf1ef; overflow-wrap: anywhere; font-size: 26rpx; }
 .label { display: block; color: #637b6c; font-size: 23rpx; margin-bottom: 10rpx; }
