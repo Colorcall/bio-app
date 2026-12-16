@@ -38,5 +38,5 @@ export const appSubmissionApi = {
     clientRecordId?: string;
     payload: Record<string, any>;
   }) => request.post<number>('/app/submission/create', data, { silent: true }),
-  getMyPage: (params: any) => request.get<{ list: MySubmission[]; total: number }>('/app/submission/my-page', params)
+  getMyPage: (params: any, silent = false) => request.get<{ list: MySubmission[]; total: number }>('/app/submission/my-page', params, { silent })
 };
