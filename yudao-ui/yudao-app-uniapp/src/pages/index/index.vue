@@ -47,10 +47,6 @@
             <view class="row-left"><uni-icons class="row-icon" type="paperplane-filled" size="20" color="#2e7d32" /><text class="row-text">生态物种词典</text></view>
             <uni-icons class="row-arrow" type="right" size="16" color="#cbd5e1" />
           </view>
-          <view class="menu-row" hover-class="btn-hover" @click="clearLocalCache">
-            <view class="row-left"><uni-icons class="row-icon" type="trash-filled" size="20" color="#2e7d32" /><text class="row-text">清理本地缓存</text></view>
-            <uni-icons class="row-arrow" type="right" size="16" color="#cbd5e1" />
-          </view>
         </view>
 
         <view class="menu-group card-panel">
@@ -142,10 +138,11 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, computed, onMounted } from 'vue';
+import { defineComponent, ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { useAuthStore } from '@/store/auth';
-import { getOfflineCount, getOfflineRecords, clearOfflineRecords, OfflineRecord } from '@/utils/offline';
+import { useNetworkStatus } from '@/utils/reconnect';
+import { getOfflineRecords, type OfflineRecord } from '@/utils/offline';
 import SpeciesLibrary from '@/components/SpeciesLibrary.vue';
 import FieldOverview from '@/components/FieldOverview.vue';
 import FieldSurveyHub from '@/components/FieldSurveyHub.vue';
@@ -157,7 +154,7 @@ export default defineComponent({
     const authStore = useAuthStore();
     // 底部 5 Tab：首页 / 物种 / 调查 / 地图 / 我的
     const currentTab = ref<'home' | 'species' | 'survey' | 'map' | 'my'>('home');
-    const isOnline = ref(true);
+    const isOnline = useNetworkStatus();
     const offlineCount = ref(0); // 本地待同步离线数据条数（真实来自离线存储）
     const offlineQueue = ref<OfflineRecord[]>([]); // 待同步队列明细
     const syncing = ref(false);
@@ -182,8 +179,8 @@ export default defineComponent({
     // 从离线存储刷新计数与队列
     const refreshOffline = async () => {
       try {
-        offlineCount.value = await getOfflineCount();
         offlineQueue.value = await getOfflineRecords();
+        offlineCount.value = offlineQueue.value.length;
         overviewVersion.value++;
       } catch (e) {
         console.log('读取离线数据失败', e);
@@ -199,20 +196,16 @@ export default defineComponent({
     const userInfo = computed(() => authStore.userInfo);
 
     const selectedTenantName = computed(() => {
-      const activeTenant = authStore.tenants.find(t => t.id === authStore.tenantId);
+      const activeTenant = authStore.tenants.find(t => String(t.id) === String(authStore.tenantId));
       return activeTenant ? activeTenant.name : '当前调查机构';
     });
 
     onMounted(() => {
-      // 监测网络
-      uni.getNetworkType({
-        success: (res) => {
-          isOnline.value = res.networkType !== 'none';
-        }
-      });
-      uni.onNetworkStatusChange((res) => {
-        isOnline.value = res.isConnected;
-      });
+      uni.$on('field:synced', refreshOffline);
+      uni.$emit('field:reconnect');
+    });
+    onBeforeUnmount(() => {
+      uni.$off('field:synced', refreshOffline);
     });
 
     // 每次回到首页都刷新离线计数（采集页暂存后返回即可看到最新数量）
@@ -262,25 +255,6 @@ export default defineComponent({
     };
     const openOfflineRecords = () => uni.navigateTo({ url: '/pages/offline/list' });
 
-    // 清缓存
-    const clearLocalCache = () => {
-      uni.showModal({
-        title: '清空本账号待同步记录？',
-        content: '此操作会删除当前账号尚未提交的暂存记录。',
-        success: async (res) => {
-          if (res.confirm) {
-            try {
-              await clearOfflineRecords();
-              await refreshOffline();
-              uni.showToast({ title: '本账号待同步记录已清空', icon: 'success' });
-            } catch (error: any) {
-              uni.showToast({ title: error?.message || '清空失败', icon: 'none' });
-            }
-          }
-        }
-      });
-    };
-
     // 同步前先展示本地记录，供用户核对、修改或删除。
     const handleSync = async () => {
       // 先展示本地记录，让用户核对机构、查看或修改后再主动同步。
@@ -320,7 +294,6 @@ export default defineComponent({
       openGisMap,
       openMySubmissions,
       openOfflineRecords,
-      clearLocalCache,
       handleSync,
       handleLogout
     };
