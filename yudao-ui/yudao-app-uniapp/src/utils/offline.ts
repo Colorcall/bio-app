@@ -1,3 +1,4 @@
+import { mediaKind } from './field-media';
 import { fileApi } from '@/api/infra/file';
 import { appSubmissionApi, type SubmissionModuleType } from '@/api/app/submission';
 import { normalizeAnimalPayload } from '@/utils/animal-payload';
@@ -5,7 +6,7 @@ import { normalizeAnimalPayload } from '@/utils/animal-payload';
 import { accountScope, assertAccountScope, requireAccountScope } from '@/utils/account-scope';
 import { RequestBusinessError } from '@/utils/request';
 
-interface SubmissionInput {
+export interface SubmissionInput {
   module: 'animal' | 'plant' | 'environment';
   apiType: string;
   title: string;
@@ -21,6 +22,8 @@ export interface OfflineRecord extends SubmissionInput {
   error?: string;
   lastAttempt?: number;
   awaitingReceipt?: boolean;
+  syncOnReconnect?: boolean;
+  revision?: number;
   attachmentsTotal: number;
   attachmentsUploaded: number;
 }
@@ -117,14 +120,18 @@ export function newSubmissionId(): string {
 }
 
 /** 保存完整快照；H5 blob 地址本身不是照片，刷新后会失效。 */
-export async function persistentPayload<T>(payload: T): Promise<T> {
+export async function persistentPayload<T>(payload: T, files = new Map<string, string>()): Promise<T> {
   const copy = JSON.parse(JSON.stringify(payload));
-  const walk = async (value: any): Promise<any> => {
-    if (Array.isArray(value)) return Promise.all(value.map(walk));
+  const walk = async (value: any, field = ''): Promise<any> => {
     if (value && typeof value === 'object') {
-      for (const key of Object.keys(value)) value[key] = await walk(value[key]);
+      // A repeated path in an attachment list must reuse the first saved copy.
+      for (const key of Object.keys(value)) {
+        value[key] = await walk(value[key], Array.isArray(value) ? field : key);
+      }
       return value;
     }
+    if (!mediaKind(field)) return value;
+    if (typeof value === 'string' && files.has(value)) return files.get(value);
     // #ifdef H5
     if (typeof value === 'string' && value.startsWith('blob:')) {
       try {
@@ -132,21 +139,30 @@ export async function persistentPayload<T>(payload: T): Promise<T> {
         if (!response.ok) throw new Error('Cannot read attachment');
         const blob = await response.blob();
         if (blob.size > 8 * 1024 * 1024) throw new Error('附件超过 8 MB，请压缩后重新选择。');
-        return await new Promise<string>((resolve, reject) => {
+        const image = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(String(reader.result));
           reader.onerror = () => reject(new Error('附件读取失败'));
           reader.readAsDataURL(blob);
         });
+        files.set(value, image);
+        return image;
       } catch (error: any) {
         throw new Error(`附件无法暂存，请重新选择照片或录音。${error?.message || ''}`);
       }
     }
     // #endif
     // #ifndef H5
-    if (isLocalFile(value) && !String(value).startsWith('_doc/')) {
+    if (isLocalFile(value) && (!String(value).startsWith('_doc/') || value.startsWith('_doc/uniapp_temp/'))) {
       return new Promise<string>((resolve, reject) => uni.saveFile({
-        tempFilePath: value, success: result => resolve(result.savedFilePath),
+        tempFilePath: value,
+        success: result => {
+          // saveFile may move the temporary file. Reuse this path on every autosave and queue write.
+          if (!result.savedFilePath) return reject(new Error('未取得已保存的文件路径。'));
+          files.set(value, result.savedFilePath);
+          files.set(result.savedFilePath, result.savedFilePath);
+          resolve(result.savedFilePath);
+        },
         fail: () => reject(new Error('附件持久保存失败，请保留表单并重试。'))
       }));
     }
@@ -156,7 +172,7 @@ export async function persistentPayload<T>(payload: T): Promise<T> {
   return walk(copy);
 }
 
-function isLocalFile(path: any): boolean {
+export function isLocalFile(path: any): boolean {
   return (
     !!path &&
     typeof path === 'string' &&
@@ -164,16 +180,19 @@ function isLocalFile(path: any): boolean {
       path.startsWith('file://') ||
       path.startsWith('wxfile://') ||
       path.startsWith('content://') ||
+      /^\/(?:data|storage|var|private|tmp)\//.test(path) ||
+      path.startsWith('_downloads/') ||
       path.startsWith('blob:') ||
       path.startsWith('data:') ||
       path.startsWith('_doc/'))
   );
 }
 
-function attachmentCount(payload: unknown): number {
-  if (isLocalFile(payload)) return 1;
+function attachmentCount(payload: unknown, field = ''): number {
+  if (mediaKind(field) && isLocalFile(payload)) return 1;
   if (!payload || typeof payload !== 'object') return 0;
-  return Object.values(payload).reduce((count, value) => count + attachmentCount(value), 0);
+  return Object.entries(payload).reduce((count, [key, value]) =>
+    count + attachmentCount(value, Array.isArray(payload) ? field : key), 0);
 }
 
 const moduleTypes: Record<SubmissionInput['module'], Record<string, SubmissionModuleType>> = {
@@ -248,7 +267,7 @@ const syncing = new Set<string>();
 const syncKey = (owner: string, id: string) => owner + '/' + id;
 
 function assertEditable(record: OfflineRecord) {
-  if (syncing.has(syncKey(record.owner, record.localId))) throw new Error('正在同步，请稍后再修改。');
+  if (record.syncOnReconnect) throw new Error('请先取消联网同步，再修改此记录。');
   if (record.awaitingReceipt) throw new Error('请先同步确认此记录的提交结果。');
 }
 
@@ -256,15 +275,21 @@ export async function updateOfflineRecord(
   localId: string, changes: Pick<OfflineRecord, 'title' | 'subtitle' | 'payload'>
 ): Promise<void> {
   const owner = requireAccountScope();
-  const payload = await persistentPayload(changes.payload);
-  const record = (await scopedRecords(owner)).find(item => item.localId === localId);
-  if (!record) throw new Error('该暂存已同步或删除，请刷新列表。');
-  assertEditable(record);
-  const remaining = attachmentCount(payload);
-  const uploaded = Math.max(0, record.attachmentsUploaded
-    - Math.max(0, remaining - attachmentCount(record.payload)));
-  await storeRecord({ ...record, ...changes, payload, status: 'pending', error: undefined,
-    attachmentsTotal: uploaded + remaining, attachmentsUploaded: uploaded });
+  const key = syncKey(owner, localId);
+  if (syncing.has(key)) throw new Error('正在处理这条记录，请稍后再修改。');
+  syncing.add(key);
+  try {
+    const payload = await persistentPayload(changes.payload);
+    const record = (await scopedRecords(owner)).find(item => item.localId === localId);
+    if (!record) throw new Error('该暂存已同步或删除，请刷新列表。');
+    assertEditable(record);
+    const remaining = attachmentCount(payload);
+    const uploaded = Math.max(0, record.attachmentsUploaded
+      - Math.max(0, remaining - attachmentCount(record.payload)));
+    await storeRecord({ ...record, title: changes.title, subtitle: changes.subtitle, payload,
+      revision: (record.revision || 0) + 1, status: 'pending', error: undefined,
+      attachmentsTotal: uploaded + remaining, attachmentsUploaded: uploaded });
+  } finally { syncing.delete(key); }
 }
 
 async function deleteRecord(owner: string, localId: string): Promise<void> {
@@ -281,31 +306,44 @@ async function deleteRecord(owner: string, localId: string): Promise<void> {
 
 export async function removeOfflineRecord(localId: string): Promise<void> {
   const owner = requireAccountScope();
-  const record = (await scopedRecords(owner)).find(item => item.localId === localId);
-  if (!record) return;
-  assertEditable(record);
-  await deleteRecord(owner, localId);
+  const key = syncKey(owner, localId);
+  if (syncing.has(key)) throw new Error('正在处理这条记录，请稍后再删除。');
+  syncing.add(key);
+  try {
+    const record = (await scopedRecords(owner)).find(item => item.localId === localId);
+    if (!record) return;
+    assertEditable(record);
+    await deleteRecord(owner, localId);
+  } finally { syncing.delete(key); }
 }
 
-export async function clearOfflineRecords(): Promise<void> {
+// There is deliberately no bulk deletion of unsent surveys.
+export async function scheduleOnce(row: OfflineRecord, enabled: boolean) {
   const owner = requireAccountScope();
-  const records = await scopedRecords(owner);
-  records.forEach(assertEditable);
-  for (const record of records) await deleteRecord(owner, record.localId);
+  const key = syncKey(owner, row.localId);
+  if (row.owner !== owner || syncing.has(key)) throw new Error('正在同步或账号已变化，请刷新。');
+  syncing.add(key);
+  try {
+    const item = (await scopedRecords(owner)).find(r => r.localId === row.localId);
+    if (!item || item.awaitingReceipt || !!item.syncOnReconnect === enabled ||
+        (item.revision || 0) !== (row.revision || 0)) throw new Error('记录已变化，请刷新后重新核对。');
+    await storeRecord({ ...item, syncOnReconnect: enabled, revision: (item.revision || 0) + 1 });
+  } finally { syncing.delete(key); }
 }
 
 export async function uploadLocalFilesInPayload(
   payload: any, upload: (path: string) => Promise<string> = fileApi.uploadFile,
-  onUploaded?: () => Promise<void>
+  onUploaded?: () => Promise<void>, field = ''
 ): Promise<void> {
   if (!payload || typeof payload !== 'object') return;
   for (const key of Object.keys(payload)) {
     const value = payload[key];
-    if (isLocalFile(value)) {
+    const name = Array.isArray(payload) ? field : key;
+    if (mediaKind(name) && isLocalFile(value)) {
       payload[key] = await upload(value);
       if (onUploaded) await onUploaded();
     } else if (value && typeof value === 'object') {
-      await uploadLocalFilesInPayload(value, upload, onUploaded);
+      await uploadLocalFilesInPayload(value, upload, onUploaded, name);
     }
   }
 }
@@ -324,12 +362,23 @@ export interface SyncProgress {
 }
 type ProgressHandler = (progress: SyncProgress) => void;
 
-async function pushRecord(record: OfflineRecord, onProgress?: ProgressHandler): Promise<void> {
+async function pushRecord(record: OfflineRecord, onProgress?: ProgressHandler,
+  automatic?: () => boolean): Promise<boolean> {
   const { owner, localId } = record;
   const key = syncKey(owner, localId);
   if (syncing.has(key)) throw new Error('此记录正在同步');
   syncing.add(key);
+  let started = false;
   try {
+    // Re-read after taking the lock so a cancelled or already-sent row is never replayed.
+    const current = (await scopedRecords(owner)).find(r => r.localId === localId);
+    if (!current || (current.revision || 0) !== (record.revision || 0)) return false;
+    if (automatic && (!automatic() || !current.syncOnReconnect || current.awaitingReceipt)) return false;
+    record = current;
+    record.revision = (record.revision || 0) + 1;
+    record.syncOnReconnect = false;
+    await storeRecord(record);
+    started = true;
     const moduleType = moduleTypes[record.module]?.[record.apiType];
     if (!moduleType) throw new Error('该记录类型暂不支持同步');
     record.lastAttempt = Date.now();
@@ -339,12 +388,14 @@ async function pushRecord(record: OfflineRecord, onProgress?: ProgressHandler): 
     progress('attachments');
     await uploadLocalFilesInPayload(record.payload, path => {
       assertAccountScope(owner);
+      if (automatic && !automatic()) throw new Error('已暂停，请手动确认同步。');
       return fileApi.uploadFile(path);
     }, async () => {
       record.attachmentsUploaded++;
       await storeRecord(record);
       progress('attachments');
     });
+    if (automatic && !automatic()) throw new Error('已暂停，请手动确认同步。');
     if (!record.awaitingReceipt) {
       if (record.module === 'animal') record.payload = normalizeAnimalPayload(record.apiType, record.payload);
       if (['ANIMAL_NEST', 'ANIMAL_NEST_RECORD', 'ANIMAL_EPIDEMIC_RECORD'].includes(moduleType)
@@ -357,15 +408,24 @@ async function pushRecord(record: OfflineRecord, onProgress?: ProgressHandler): 
     }
     progress('submission');
     assertAccountScope(owner);
-    await appSubmissionApi.create({
+    if (automatic && !automatic()) {
+      record.awaitingReceipt = false;
+      throw new Error('已暂停，请手动确认同步。');
+    }
+    const receipt = await appSubmissionApi.create({
       clientRecordId: localId,
       moduleType,
       bizTitle: record.title,
       bizSummary: record.subtitle,
       payload: record.payload
     });
+    if (typeof receipt !== 'number' || !Number.isSafeInteger(receipt) || receipt <= 0) {
+      throw new Error('未收到有效单号，请先核对我的数据提交。');
+    }
     await deleteRecord(owner, localId);
+    return true;
   } catch (error: any) {
+    if (!started) throw error;
     if (error instanceof RequestBusinessError && error.code === 400) record.awaitingReceipt = false;
     if (accountScope() === owner) {
       record.status = 'failed';
@@ -378,23 +438,29 @@ async function pushRecord(record: OfflineRecord, onProgress?: ProgressHandler): 
   }
 }
 
-export async function addOfflineRecord(input: SubmissionInput, owner = requireAccountScope(), localId = newSubmissionId()) {
-  let record = (await scopedRecords(owner)).find(item => item.localId === localId);
-  if (!record) {
-    const payload = await persistentPayload(input.payload);
-    record = { ...input, payload, localId, owner, createdAt: Date.now(), status: 'pending',
-      attachmentsTotal: attachmentCount(payload), attachmentsUploaded: 0 };
+export async function addOfflineRecord(input: SubmissionInput, owner = requireAccountScope(),
+  localId = newSubmissionId(), files?: Map<string, string>) {
+  const key = syncKey(owner, localId);
+  if (syncing.has(key)) throw new Error('该记录正在处理，请稍后核对。');
+  syncing.add(key);
+  try {
+    const existing = (await scopedRecords(owner)).find(item => item.localId === localId);
+    if (existing) throw new Error('同步中心已有此编号。已保留草稿，请先核对原记录。');
+    const payload = await persistentPayload(input.payload, files);
+    const record: OfflineRecord = { ...input, payload, localId, owner, createdAt: Date.now(),
+      status: 'pending', attachmentsTotal: attachmentCount(payload), attachmentsUploaded: 0 };
     await storeRecord(record);
-  }
-  return record;
+    return record;
+  } finally { syncing.delete(key); }
 }
 
-export async function saveForReview(input: SubmissionInput, owner: string, localId = newSubmissionId()) {
-  const record = await addOfflineRecord(input, owner, localId);
+export async function saveForReview(input: SubmissionInput, owner: string, localId = newSubmissionId(),
+  localOnly = false, files?: Map<string, string>) {
+  const record = await addOfflineRecord(input, owner, localId, files);
+  if (localOnly) return 'pending' as const;
   if (!await checkOnline() || owner !== accountScope()) return 'pending' as const;
   try {
-    await pushRecord(record);
-    return 'submitted' as const;
+    return await pushRecord(record) ? 'submitted' as const : 'pending' as const;
   } catch {
     return 'failed' as const;
   }
@@ -403,20 +469,21 @@ export async function saveForReview(input: SubmissionInput, owner: string, local
 export function notifyReviewSaved(status: Awaited<ReturnType<typeof saveForReview>>): void {
   const title = {
     submitted: '已提交，等待管理端审核',
-    pending: '已离线暂存，联网后可同步',
+    pending: '已存到手机，请到同步中心核对',
     failed: '已暂存，可在同步中心重试'
   }[status];
-  uni.showToast({ title, icon: status === 'failed' ? 'none' : 'success' });
+  uni.showToast({ title, icon: 'none' });
 }
 
 export async function syncOfflineRecords(localIds?: string[], onProgress?: ProgressHandler) {
   const owner = requireAccountScope();
-  const records = (await scopedRecords(owner)).filter(record => !localIds || localIds.includes(record.localId));
+  const records = (await scopedRecords(owner)).filter(record =>
+    localIds ? localIds.includes(record.localId) : !record.awaitingReceipt && !record.syncOnReconnect);
   const result = { total: records.length, success: 0, failed: 0, errors: [] as string[] };
   for (const record of records) {
     try {
       assertAccountScope(owner);
-      await pushRecord(record, onProgress);
+      if (!await pushRecord(record, onProgress)) throw new Error('记录状态有变化，请刷新后核对。');
       result.success++;
     } catch (error) {
       result.failed++;
@@ -426,16 +493,33 @@ export async function syncOfflineRecords(localIds?: string[], onProgress?: Progr
   return result;
 }
 
-/** 判断当前是否联网 */
+export async function syncDeferred(owner: string, active: () => boolean) {
+  const result = { success: 0, failed: 0 };
+  const scheduled = (await scopedRecords(owner)).filter(r => r.syncOnReconnect && !r.awaitingReceipt);
+  if (!scheduled.length || !active() || !await checkOnline()) return result;
+  assertAccountScope(owner);
+  // A Wi-Fi connection alone does not prove that the survey API is reachable.
+  const page = await appSubmissionApi.getMyPage({ pageNo: 1, pageSize: 1 }, true);
+  if (!Array.isArray(page?.list)) return result;
+  for (const item of scheduled) {
+    if (!active() || accountScope() !== owner) break;
+    try {
+      if (await pushRecord(item, undefined, active)) result.success++;
+    } catch { result.failed++; }
+  }
+  return result;
+}
+
 export function checkOnline(): Promise<boolean> {
   // H5 的 connection.type 可能在断网后仍显示 Wi-Fi，优先检查浏览器离线状态。
   // #ifdef H5
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(false);
+  if (typeof navigator !== 'undefined') return Promise.resolve(navigator.onLine !== false);
   // #endif
   return new Promise((resolve) => {
+    if (typeof uni.getNetworkType !== 'function') return resolve(false);
     uni.getNetworkType({
       success: (res) => resolve(res.networkType !== 'none'),
-      fail: () => resolve(true)
+      fail: () => resolve(false)
     });
   });
 }
