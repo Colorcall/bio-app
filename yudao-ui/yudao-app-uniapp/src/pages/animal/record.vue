@@ -10,6 +10,9 @@
 
     <scroll-view scroll-y class="form-scroll">
       <view class="form-wrapper">
+        <FieldStatus :work="work" :busy="savingDraft || submitting || fetchingLocation"
+          :location="animalClass === 'nest' && method === 'observation'" :has-position="!!gpsDisplay"
+          :reference="animalClass === 'nest' && method === 'observation' ? '鸟巢现场编号，登录后关联' : animalClass === 'epidemic' ? '巡护站点现场编号' : ''" @save="saveDraft" />
         
         <!-- ================= 主表：基础信息与环境参数 ================= -->
         <view class="section-card glass-card">
@@ -21,7 +24,7 @@
           <view class="form-item" v-for="field in baseFields" :key="field.key">
             <text class="form-label">{{ field.label }} <text v-if="field.required" class="required">*</text></text>
             
-            <button v-if="field.key === 'species' || field.key === 'speciesName'" size="mini" class="catalog-pick" @click="speciesTarget = formData.base">从动物名录选择</button>
+            <button v-if="!work.trial && (field.key === 'species' || field.key === 'speciesName')" size="mini" class="catalog-pick" @click="speciesTarget = formData.base">从动物名录选择</button>
             <!-- 文本/数字输入 -->
             <view class="input-wrap" v-if="field.type === 'input' || field.type === 'number'">
               <input :type="field.type === 'number' ? 'digit' : 'text'" v-model="formData.base[field.key]" :placeholder="field.placeholder || '请输入'" />
@@ -64,7 +67,7 @@
                 <input :value="gpsDisplay?.lng?.toFixed(6) || ''" placeholder="经度" class="gps-input" disabled />
                 <input :value="gpsDisplay?.lat?.toFixed(6) || ''" placeholder="纬度" class="gps-input" disabled />
               </view>
-              <button class="gps-btn" :disabled="fetchingLocation" :loading="fetchingLocation" @click="fetchGps">🛰 定位</button>
+              <button class="gps-btn" @click="fetchGps">{{ fetchingLocation ? '取消' : '定位' }}</button>
             </view>
             <view v-if="field.type === 'location' && ['mammal','amphibian','reptile'].includes(animalClass)" class="gps-target"><text :class="{ active: !gpsEnd }" @click="gpsEnd = false">填入起点</text><text :class="{ active: gpsEnd }" @click="gpsEnd = true">填入终点</text></view>
             
@@ -98,7 +101,7 @@
                 <text class="record-delete" @click="removeSubRow(index)">删除</text>
               </view>
               
-              <button v-if="subTableConfig.fields.some(field => field.key === 'animalId')" size="mini" class="catalog-pick" @click="speciesTarget = row">从动物名录选择</button>
+              <button v-if="!work.trial && subTableConfig.fields.some(field => field.key === 'animalId')" size="mini" class="catalog-pick" @click="speciesTarget = row">从动物名录选择</button>
               <text v-if="row.animalId" class="catalog-link" @click="row.animalId = ''">解除名录关联</text>
               <view class="form-item sub-form-item" v-for="field in subTableConfig.fields" :key="field.key">
                 <text class="form-label sub-label">{{ field.label }} <text v-if="field.required" class="required">*</text></text>
@@ -163,18 +166,22 @@
         </view>
 
         <view class="draft-actions">
-          <button size="mini" :disabled="submitting || completed || savingDraft" @click="saveDraft">保存草稿</button>
+          <button v-if="!work.trial" size="mini" :disabled="submitting || completed || savingDraft" @click="saveDraft">保存草稿</button>
+          <button v-if="!work.trial && !isEdit" size="mini" :disabled="submitting || completed || savingDraft || fetchingLocation" @click="handleSubmit(true)">仅保存到手机</button>
           <button v-if="draftAvailable" size="mini" :disabled="submitting || savingDraft" @click="restoreDraft">继续填写</button>
         </view>
-        <button class="btn-submit" :loading="submitting" :disabled="submitting || completed || savingDraft" @click="handleSubmit">保存采集数据</button>
-        <text class="offline-entry" @click="openOfflineRecords">提交失败的新增记录可在“本地暂存”查看、修改、删除 ›</text>
+        <button class="btn-submit" :loading="submitting" :disabled="submitting || completed || savingDraft" @click="handleSubmit(false)">{{ work.trial ? '保存离线试采' : isEdit ? '保存修改' : '提交审核' }}</button>
+        <text v-if="!work.trial" class="offline-entry" @click="openOfflineRecords">前往同步中心，核对已保存的记录 ›</text>
       </view>
     </scroll-view>
-    <SurveySpeciesPicker v-if="speciesTarget" kind="animal" @select="selectSpecies" @close="speciesTarget = null" />
+    <SurveySpeciesPicker v-if="!work.trial && speciesTarget" kind="animal" @select="selectSpecies" @close="speciesTarget = null" />
   </view>
 </template>
 
 <script lang="ts">
+import FieldStatus from '@/components/FieldStatus.vue';
+import { useFieldLocation } from '@/utils/field-location';
+
 import { defineComponent, ref, reactive, computed } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { animalFormConfigs, FormField } from './form-config';
@@ -196,11 +203,11 @@ import { normalizeAnimalPayload } from '@/utils/animal-payload';
 
 export default defineComponent({
   name: 'AnimalRecordForm',
-  components: { SurveySpeciesPicker },
+  components: { SurveySpeciesPicker, FieldStatus },
   setup() {
     const animalClass = ref('');
     const gpsEnd = ref(false);
-    const fetchingLocation = ref(false);
+    const { locating: fetchingLocation, locate } = useFieldLocation();
     const gpsDisplay = computed(() => {
       const points = surveyPositions(animalClass.value, formData.base);
       if (['mammal','amphibian','reptile'].includes(animalClass.value)) return points.find(point => point.label.includes(gpsEnd.value ? '终点' : '起点'));
@@ -314,15 +321,17 @@ export default defineComponent({
       if (options.animalClass) animalClass.value = options.animalClass;
       if (options.method) method.value = options.method;
       
+      isEdit.value = !!options.id;
+      recordId.value = isEdit.value ? Number(options.id) : null;
       initFormStructure();
-      void loadLookupOptions();
-
-      if (options.id) {
-        isEdit.value = true;
-        recordId.value = parseInt(options.id);
-        await fetchRecordData(recordId.value);
+      // Never expose account-bound pickers or load account data in a shared trial.
+      baseFields.value = baseFields.value.filter(field => owner || !field.source)
+        .map(field => ({ ...field, ...(field.source ? { options: [] } : {}) }));
+      if (owner) void loadLookupOptions();
+      if (owner && recordId.value && !options.workId && !options.resume) {
+        if (await fetchRecordData(recordId.value) === false) return;
       }
-      draft.initialize(options.resume === '1');
+      await draft.initialize(options);
     });
 
     const initFormStructure = () => {
@@ -430,7 +439,8 @@ export default defineComponent({
           addSubRow();
         }
       } catch (e: any) {
-        uni.showToast({ title: '加载失败', icon: 'none' });
+        uni.showToast({ title: '加载失败，请返回后重新打开记录', icon: 'none' });
+        return false;
       } finally {
         uni.hideLoading();
       }
@@ -486,31 +496,15 @@ export default defineComponent({
     };
 
     const fetchGps = () => {
-      if (fetchingLocation.value) return;
-      fetchingLocation.value = true;
-      const targetEnd = gpsEnd.value;
-      uni.showLoading({ title: '定位中' });
-      uni.getLocation({
-        type: 'wgs84',
-        success: function (res) {
-          uni.hideLoading();
-          try {
-            applyAnimalPosition(formData.base, animalClass.value, res.longitude, res.latitude, targetEnd);
-            uni.showToast({ title: '定位成功，已填入对应坐标字段', icon: 'none' });
-          } catch (e: any) { uni.showToast({ title: e.message, icon: 'none' }); }
-        },
-        fail: function () {
-          uni.hideLoading();
-          uni.showToast({ title: '定位失败，请检查权限后重试，或人工填写坐标。', icon: 'none', duration: 3500 });
-        },
-        complete: () => { fetchingLocation.value = false; uni.hideLoading(); }
-      });
+      const end = gpsEnd.value;
+      locate(fix => applyAnimalPosition(formData.base, animalClass.value, fix.longitude, fix.latitude, end));
     };
 
     const chooseImage = () => {
       uni.chooseImage({
-        count: 1,
+        count: 1, sizeType: ['compressed'],
         success: (res) => {
+          if (!draft.work.ready || !res.tempFilePaths[0]) return;
           formData.base['attachmentUrls'] = res.tempFilePaths[0];
         }
       });
@@ -518,8 +512,9 @@ export default defineComponent({
 
     const chooseImageSub = (row: any, key: string) => {
       uni.chooseImage({
-        count: 1,
+        count: 1, sizeType: ['compressed'],
         success: (res) => {
+          if (!draft.work.ready || !res.tempFilePaths[0]) return;
           row[key] = res.tempFilePaths[0];
         }
       });
@@ -638,7 +633,7 @@ export default defineComponent({
     const updateOnline = async (payload: any) => {
       await uploadLocalFilesInPayload(payload, path => {
         assertAccountScope(owner);
-        return fileApi.uploadFile(path);
+        return fileApi.uploadFile(draft.files.get(path) || path);
       });
       normalizeListAttachments(payload);
       assertAccountScope(owner);
@@ -652,8 +647,9 @@ export default defineComponent({
       else if (animalClass.value === 'epidemic') await epidemicMonitorApi.updateRecord(payload);
     };
 
-    const handleSubmit = async () => {
-      if (submitting.value || completed.value || draft.saving.value) return;
+    const handleSubmit = async (local = false) => {
+      if (submitting.value || completed.value || draft.saving.value || fetchingLocation.value) return;
+      if (draft.work.trial) return draft.save();
       const requiredFields = baseFields.value.filter(field => field.required);
       if (requiredFields.some(field => !formData.base[field.key] && formData.base[field.key] !== 0)) {
         uni.showToast({ title: '请填写带 * 号的必填项', icon: 'none' });
@@ -662,9 +658,14 @@ export default defineComponent({
       submitting.value = true;
       try {
         assertAccountScope(owner);
+        if (isEdit.value && !await checkOnline()) {
+          await draft.save();
+          if (!draft.work.failed) uni.showToast({ title: '修改已存草稿，联网后再提交', icon: 'none' });
+          return;
+        }
+        if (!await draft.beginSubmit(!local)) return;
         const payload = JSON.parse(JSON.stringify(buildPayload()));
         if (isEdit.value) {
-          if (!await checkOnline()) throw new Error('编辑需联网，请联网后重试');
           await updateOnline(payload);
           uni.showToast({ title: '保存成功', icon: 'success' });
         } else {
@@ -674,15 +675,15 @@ export default defineComponent({
           const status = await saveForReview({
             module: 'animal', apiType: offlineApiType(),
             title: `${pageTitle.value} · ${methodName.value}`, subtitle: `${location} | ${time}`, payload
-          }, owner, draft.clientRecordId.value);
-          draft.clearUsedDraft();
+          }, owner, draft.clientRecordId.value, local, draft.files);
           if (status !== 'submitted') {
-            showSavedOffline(status === 'pending' ? '记录等待联网同步。' : '请在同步中心重试并确认结果。');
+            if (await draft.finish() === false) return;
+            showSavedOffline(status === 'pending' ? '已存到手机，请在同步中心选择同步方式。' : '请在同步中心重试并确认结果。');
             return;
           }
           notifyReviewSaved(status);
         }
-        draft.clearUsedDraft();
+        if (await draft.finish() === false) return;
         completed.value = true;
         setTimeout(() => uni.navigateBack(), 1000);
       } catch (e: any) {
@@ -695,7 +696,7 @@ export default defineComponent({
     return { 
       animalClass, method, pageTitle, bgImage, methodName, isEdit,
       speciesTarget, speciesIdentityFields, selectSpecies, lookupDate,
-      draftAvailable: draft.available, savingDraft: draft.saving, saveDraft: draft.save, restoreDraft: draft.restore,
+      work: draft.work, draftAvailable: draft.available, savingDraft: draft.saving, saveDraft: draft.save, restoreDraft: draft.restore,
       submitting, completed, openOfflineRecords, gpsEnd, gpsDisplay, fetchingLocation,
       baseFields, subTableConfig, formData, 
       addSubRow, removeSubRow, setBasePickerValue, setBaseSelectValue,
@@ -715,10 +716,10 @@ export default defineComponent({
 
 .gps-target { display:flex; gap:20rpx; padding-top:16rpx; font-size:24rpx; color:#738376; }.gps-target text { padding:14rpx 20rpx; background:#f0f4ee; border-radius:10rpx; }.gps-target .active { color:#fff; background:#32724e; }
 .offline-entry { display: block; margin-top: 24rpx; color: #32694c; font-size: 24rpx; text-align: center; }
-.page-root { display: flex; flex-direction: column; height: 100vh; background: #f0f4f8; }
+.page-root { display: flex; flex-direction: column; height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px)); background: #f0f4f8; }
 
-.top-bar { 
-  position: relative; height: 260rpx; background-size: cover; background-position: center;
+.top-bar {
+  flex-shrink: 0; position: relative; height: 260rpx; background-size: cover; background-position: center;
   border-radius: 0 0 40rpx 40rpx; box-shadow: 0 4rpx 20rpx rgba(0,0,0,0.1);
 }
 .top-overlay {
@@ -730,8 +731,8 @@ export default defineComponent({
 .top-title { font-size: 44rpx; font-weight: 800; color: #fff; display: block; text-shadow: 0 4rpx 8rpx rgba(0,0,0,0.3); }
 .top-sub { font-size: 26rpx; color: rgba(255,255,255,0.9); margin-top: 12rpx; display: block; }
 
-.form-scroll { flex: 1; padding: 30rpx 24rpx; }
-.form-wrapper { padding-bottom: 60rpx; }
+.form-scroll { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; }
+.form-wrapper { padding: 30rpx 24rpx calc(60rpx + env(safe-area-inset-bottom)); }
 
 .section-card { background: #fff; border-radius: 24rpx; padding: 36rpx 28rpx; box-shadow: 0 6rpx 20rpx rgba(0,0,0,0.03); }
 .mt-4 { margin-top: 24rpx; }
