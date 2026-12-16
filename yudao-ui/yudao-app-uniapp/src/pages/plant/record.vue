@@ -4,19 +4,18 @@
     <view class="top-bar">
       <view class="top-content">
         <text class="field-kicker">PLANT SURVEY / 植物监测</text>
-        <text class="top-title">{{ getTypeName(monitorType) }} — {{ isEdit ? '编辑记录' : '野外录入' }}</text>
-        <text class="top-sub">{{ isEdit ? '修改已有监测数据，保持数据准确性' : '请先选择样方，随后填写物种监测数据' }}</text>
+        <text class="top-title">{{ getTypeName(monitorType) }} — {{ work.trial ? '离线试采' : isEdit ? '编辑记录' : '野外录入' }}</text>
+        <text class="top-sub">{{ work.trial ? '可先记录物种与照片，登录后关联样方' : isEdit ? '修改已有监测数据，保持数据准确性' : '提交前请选择样方' }}</text>
       </view>
     </view>
 
     <view class="form-scroll">
-      <view v-if="availableDraft" class="draft-notice">
-        <view><text>发现一份本地草稿</text><text class="field-caption">{{ formatFieldDate(availableDraft.updatedAt) }} 保存</text></view>
-        <button @click="restoreDraft">继续填写</button>
+      <FieldStatus :work="work" :busy="savingDraft || submitting" location
+        reference="样地或样方现场编号（可选）" @save="saveDraft" />
+      <view v-if="draftAvailable" class="draft-notice">
+        <text>发现一份旧版草稿</text><button @click="restoreDraft">继续填写</button>
       </view>
-      <view v-if="savedAt" class="saved-hint">草稿已保存于 {{ formatFieldDate(savedAt) }}，仅保存在当前设备。</view>
-      <!-- 第一部分：选择样方 -->
-      <view class="section card-panel glass-card">
+      <view v-if="!work.trial" class="section card-panel glass-card">
         <view class="section-header-box">
           <text class="section-step">01</text>
           <text class="section-title">选择样方</text>
@@ -53,13 +52,13 @@
       </view>
 
       <!-- 第二部分：基础信息 -->
-      <view class="section card-panel glass-card" v-if="selectedQuadrat">
+      <view class="section card-panel glass-card">
         <view class="section-header-box">
           <text class="section-step">02</text>
           <text class="section-title">基础信息</text>
         </view>
 
-        <view class="readonly-info">
+        <view v-if="selectedQuadrat" class="readonly-info">
           <view class="ro-item"><text class="ro-label">样方编号</text><text class="ro-val">{{ selectedQuadrat.code }}</text></view>
           <view class="ro-item"><text class="ro-label">样方大小</text><text class="ro-val">{{ selectedQuadrat.length }}×{{ selectedQuadrat.width }}m</text></view>
           <view class="ro-item"><text class="ro-label">样方面积</text><text class="ro-val">{{ selectedQuadrat.area || (selectedQuadrat.length * selectedQuadrat.width) }} ㎡</text></view>
@@ -113,7 +112,7 @@
       </view>
 
       <!-- 第三部分：物种数据录入 -->
-      <view class="section card-panel glass-card" v-if="selectedQuadrat">
+      <view class="section card-panel glass-card">
         <view class="section-header-box row-between">
           <view style="display:flex; align-items:center;">
             <text class="section-step">03</text>
@@ -138,7 +137,7 @@
           </view>
 
             <view class="catalog-actions">
-              <button size="mini" @click="speciesTarget = sp">从植物名录选择</button>
+              <button v-if="!work.trial" size="mini" @click="speciesTarget = sp">从植物名录选择</button>
               <text v-if="sp.plantId" @click="sp.plantId = null">解除名录关联</text>
             </view>
           <!-- 通用：名称 -->
@@ -194,38 +193,39 @@
 
       <!-- 提交 -->
       <view class="submit-area">
-        <button class="draft-btn" @click="saveDraft" :loading="savingDraft" :disabled="savingDraft || submitting || completed">保存草稿</button>
-        <button class="submit-btn" hover-class="btn-hover" @click="handleSubmit" :loading="submitting" :disabled="submitting || savingDraft || completed">
-          {{ isEdit ? '保存修改' : '提交审核' }}
+        <button v-if="!work.trial" class="draft-btn" @click="saveDraft" :loading="savingDraft" :disabled="savingDraft || submitting || completed">保存草稿</button>
+        <button v-if="!work.trial && !isEdit" class="draft-btn" @click="handleSubmit(true)" :disabled="savingDraft || submitting || completed">仅保存到手机</button>
+        <button class="submit-btn" hover-class="btn-hover" @click="handleSubmit(false)" :loading="submitting" :disabled="submitting || savingDraft || completed">
+          {{ work.trial ? '保存离线试采' : isEdit ? '保存修改' : '提交审核' }}
         </button>
       </view>
 
       <view style="height: 80rpx;"></view>
     </view>
-    <SurveySpeciesPicker v-if="speciesTarget" kind="plant" @select="selectSpecies" @close="speciesTarget = null" />
+    <SurveySpeciesPicker v-if="!work.trial && speciesTarget" kind="plant" @select="selectSpecies" @close="speciesTarget = null" />
   </view>
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, onMounted, onBeforeUnmount, computed } from 'vue';
-import { onBackPress } from '@dcloudio/uni-app';
-import { readPlantDraft, savePlantDraft, removePlantDraft, type PlantDraft } from '@/utils/plant-draft';
+import { defineComponent, ref, onMounted, computed } from 'vue';
+import { useSurveyDraft } from '@/utils/survey-draft';
+import FieldStatus from '@/components/FieldStatus.vue';
+import { readPlantDraft, removePlantDraft } from '@/utils/plant-draft';
 import { formatFieldDate } from '@/utils/field-date';
 import { request } from '@/utils/request';
 import { plantMonitorApi } from '@/api/plant/monitor';
 import { fileApi } from '@/api/infra/file';
-import { checkOnline, newSubmissionId, notifyReviewSaved, saveForReview } from '@/utils/offline';
+import { checkOnline, isLocalFile, notifyReviewSaved, saveForReview } from '@/utils/offline';
 import { accountScope, assertAccountScope } from '@/utils/account-scope';
 import { referenceForSurvey, type SpeciesOption } from '@/utils/offline-reference';
 import SurveySpeciesPicker from '@/components/SurveySpeciesPicker.vue';
 
 export default defineComponent({
   name: 'PlantRecord',
-  components: { SurveySpeciesPicker },
+  components: { SurveySpeciesPicker, FieldStatus },
   setup() {
     const monitorType = ref(1);
     const owner = accountScope();
-    const clientRecordId = ref(newSubmissionId());
     const speciesTarget = ref<any>(null);
     const selectSpecies = (item: SpeciesOption) => {
       if (!speciesTarget.value) return;
@@ -250,61 +250,7 @@ export default defineComponent({
     });
 
     const speciesList = ref<any[]>([]);
-    const availableDraft = ref<PlantDraft | null>(null);
-    const savingDraft = ref(false), savedAt = ref(0), showErrors = ref(false), completed = ref(false);
-    const baseline = ref('');
-    const snapshot = () => JSON.stringify([selectedQuadrat.value, form.value, speciesList.value]);
-    let allowLeave = false;
-    const restoredPhotoUrls: string[] = [];
-    const saveDraft = async () => {
-      if (savingDraft.value || submitting.value || completed.value) return;
-      if (!baseline.value) { uni.showToast({ title: '页面数据仍在加载，请稍后保存', icon: 'none' }); return; }
-      if (availableDraft.value) {
-        const answer = await new Promise<boolean>(resolve => uni.showModal({ title: '覆盖原有草稿？', content: '当前填写内容将替换这份草稿。也可以取消后选择「继续填写」恢复原稿。', success: result => resolve(!!result.confirm), fail: () => resolve(false) }));
-        if (!answer) return;
-      }
-      savingDraft.value = true;
-      const savedSnapshot = snapshot();
-      try {
-        assertAccountScope(owner);
-        const draft = await savePlantDraft({ clientRecordId: clientRecordId.value, type: monitorType.value, editId: editId.value, form: form.value, quadrat: selectedQuadrat.value, species: speciesList.value });
-        savedAt.value = draft.updatedAt; availableDraft.value = null; baseline.value = savedSnapshot;
-        uni.showToast({ title: '草稿已保存在本机', icon: 'success' });
-      } catch (error: any) { uni.showToast({ title: error?.message || '草稿保存失败，请检查存储空间', icon: 'none' }); }
-      finally { savingDraft.value = false; }
-    };
-    const restoreDraft = async () => {
-      const draft = availableDraft.value;
-      if (!draft) return;
-      if (baseline.value && baseline.value !== snapshot()) {
-        const answer = await new Promise<boolean>(resolve => uni.showModal({ title: '恢复已保存草稿？', content: '当前未保存的修改将被草稿替换。', success: result => resolve(!!result.confirm), fail: () => resolve(false) }));
-        if (!answer) return;
-      }
-      try {
-        assertAccountScope(owner);
-        const restored = { ...form.value, ...draft.form };
-        // #ifdef H5
-        if (restored.samplePhoto?.startsWith('data:')) {
-          const photo = await (await fetch(restored.samplePhoto)).blob();
-          restored.samplePhoto = URL.createObjectURL(photo); restoredPhotoUrls.push(restored.samplePhoto);
-        }
-        // #endif
-        assertAccountScope(owner);
-        if (draft.clientRecordId) clientRecordId.value = draft.clientRecordId;
-        form.value = restored; selectedQuadrat.value = draft.quadrat; speciesList.value = draft.species;
-        savedAt.value = draft.updatedAt; availableDraft.value = null; baseline.value = snapshot();
-      } catch { uni.showToast({ title: '草稿恢复失败，原草稿仍保留', icon: 'none' }); }
-    };
-    onBackPress(() => {
-      if (allowLeave || !baseline.value || baseline.value === snapshot()) return false;
-      uni.showModal({ title: '还有未保存的内容', content: '离开会丢失本次未保存的修改。建议先取消返回并保存草稿。', confirmText: '离开', cancelText: '继续填写', success: result => { if (result.confirm) { allowLeave = true; uni.navigateBack(); } } });
-      return true;
-    });
-    onBeforeUnmount(() => {
-      // #ifdef H5
-      restoredPhotoUrls.forEach(url => URL.revokeObjectURL(url));
-      // #endif
-    });
+    const showErrors = ref(false), completed = ref(false);
 
     const typeTitleMap: Record<number, string> = {
       1: '乔木层',
@@ -313,6 +259,30 @@ export default defineComponent({
     };
 
     const getTypeName = (type: number) => (typeTitleMap[type] || '植物');
+
+    const draft = useSurveyDraft(owner, () => 'plant:record:' + monitorType.value,
+      () => '/pages/plant/record?type=' + monitorType.value + (editId.value ? '&id=' + editId.value : ''),
+      () => getTypeName(monitorType.value) + '监测',
+      () => ({ form: form.value, species: speciesList.value, quadrat: selectedQuadrat.value }),
+      data => {
+        form.value = data.form;
+        speciesList.value = data.species;
+        selectedQuadrat.value = data.quadrat;
+      },
+      () => {
+        const original = readPlantDraft(monitorType.value, editId.value);
+        if (!original) return;
+        return {
+          data: { form: { ...form.value, ...original.form }, quadrat: original.quadrat, species: original.species },
+          clientRecordId: original.clientRecordId,
+          remove: () => {
+            if (readPlantDraft(monitorType.value, editId.value)?.updatedAt === original.updatedAt) {
+              removePlantDraft(monitorType.value, editId.value);
+            }
+          }
+        };
+      });
+    const savingDraft = draft.saving;
 
     const topBarStyle = computed(() => {
       let bgUrl = '';
@@ -436,23 +406,6 @@ export default defineComponent({
       speciesList.value.splice(idx, 1);
     };
 
-    const keepPhotoLocally = (tempFilePath: string): Promise<string> => {
-      // H5 使用浏览器临时地址；原生 App / 小程序尽量转为可跨页面保留的本地文件。
-      // #ifdef H5
-      return Promise.resolve(tempFilePath);
-      // #endif
-      // #ifndef H5
-      if (typeof uni.saveFile !== 'function') return Promise.resolve(tempFilePath);
-      return new Promise((resolve) => {
-        uni.saveFile({
-          tempFilePath,
-          success: (result: any) => resolve(result.savedFilePath || tempFilePath),
-          fail: () => resolve(tempFilePath)
-        });
-      });
-      // #endif
-    };
-
     const choosePhoto = () => {
       uni.chooseImage({
         count: 1,
@@ -461,7 +414,7 @@ export default defineComponent({
         success: async (result: any) => {
           const tempFilePath = result.tempFilePaths?.[0];
           if (!tempFilePath) return;
-          form.value.samplePhoto = await keepPhotoLocally(tempFilePath);
+          form.value.samplePhoto = tempFilePath;
         },
         fail: (error: any) => {
           if (!String(error?.errMsg || '').includes('cancel')) {
@@ -480,16 +433,9 @@ export default defineComponent({
       form.value.samplePhoto = '';
     };
 
-    const isLocalPhoto = (path: any): path is string => {
-      if (!path || typeof path !== 'string') return false;
-      return path.startsWith('http://tmp') || path.startsWith('file://')
-        || path.startsWith('wxfile://') || path.startsWith('blob:') || path.startsWith('data:')
-        || path.startsWith('_doc/') || path.startsWith('content://');
-    };
-
     const uploadPhotoIfNeeded = async (payload: any) => {
-      if (isLocalPhoto(payload.samplePhoto)) {
-        payload.samplePhoto = await fileApi.uploadFile(payload.samplePhoto);
+      if (isLocalFile(payload.samplePhoto)) {
+        payload.samplePhoto = await fileApi.uploadFile(draft.files.get(payload.samplePhoto) || payload.samplePhoto);
       }
     };
 
@@ -527,8 +473,9 @@ export default defineComponent({
       });
     };
 
-    const handleSubmit = async () => {
+    const handleSubmit = async (local = false) => {
       if (submitting.value || savingDraft.value || completed.value) return;
+      if (draft.work.trial) return draft.save();
       showErrors.value = true;
       if (!selectedQuadrat.value) {
         uni.showToast({ title: '请先选择样方', icon: 'none' }); return;
@@ -569,12 +516,13 @@ export default defineComponent({
       submitting.value = true;
       try {
         assertAccountScope(owner);
+        if (isEdit.value && !await checkOnline()) {
+          await draft.save();
+          if (!draft.work.failed) uni.showToast({ title: '修改已存草稿，联网后再提交', icon: 'none' });
+          return;
+        }
+        if (!await draft.beginSubmit(!local)) return;
         if (isEdit.value && editId.value) {
-          const online = await checkOnline();
-          if (!online) {
-            uni.showToast({ title: '修改已有记录需要联网', icon: 'none' });
-            return;
-          }
           payload.id = editId.value;
           assertAccountScope(owner);
           await uploadPhotoIfNeeded(payload);
@@ -587,10 +535,10 @@ export default defineComponent({
             title: `${getTypeName(monitorType.value)}监测`,
             subtitle: `${q.siteName || q.placeName || '未知样地'} | ${form.value.monitorDate}`,
             payload
-          }, owner, clientRecordId.value));
+          }, owner, draft.clientRecordId.value, local, draft.files));
         }
-        completed.value = true; allowLeave = true; baseline.value = snapshot();
-        try { if (!availableDraft.value && owner === accountScope()) removePlantDraft(monitorType.value, editId.value); } catch { /* Do not re-submit if storage cleanup fails. */ }
+        if (await draft.finish() === false) return;
+        completed.value = true;
         setTimeout(() => { uni.navigateBack(); }, 1500);
       } catch (e: any) {
         console.error('提交失败详情:', e);
@@ -612,19 +560,19 @@ export default defineComponent({
         isEdit.value = true;
       }
 
-      await fetchQuadrats();
-
-      // 编辑模式下加载已有数据
-      if (isEdit.value && editId.value) {
+      if (isEdit.value && editId.value && owner && !opts.workId && !opts.draft) {
+        await fetchQuadrats();
         await loadExistingRecord(editId.value);
+      } else {
+        addSpecies();
+        if (owner) void fetchQuadrats();
       }
-      baseline.value = snapshot();
-      try { availableDraft.value = readPlantDraft(monitorType.value, editId.value) || null; } catch { /* Corrupt storage must not prevent collecting. */ }
-      if (opts.draft === '1') await restoreDraft();
+      await draft.initialize(opts);
     });
 
     return {
-      availableDraft, savingDraft, savedAt, saveDraft, restoreDraft, showErrors, completed,
+      work: draft.work, draftAvailable: draft.available, savingDraft, saveDraft: draft.save,
+      restoreDraft: draft.restore, showErrors, completed,
       speciesTarget, selectSpecies, referenceDate,
       quadratQuery, quadratError, filteredQuadrats, fetchQuadrats, formatFieldDate,
       monitorType, isEdit, submitting, quadratLoading, quadratOptions, selectedQuadrat, topBarStyle,
@@ -936,8 +884,8 @@ export default defineComponent({
 .sp-form-grid { gap: 18rpx; }.sp-form-item { min-width: 0; flex-basis: calc(50% - 9rpx); }.glass-btn-small { border-radius: 12rpx; padding: 12rpx 18rpx; background: #edf4e8; border: 0; }
 .photo-picker { background: #f6f9f2; border-color: #aebfa4; min-height: 190rpx; }.photo-picker-title { font-weight: 500; }.photo-action { font-weight: 500; }
 .submit-area { position: fixed; bottom: 0; left: 0; right: 0; z-index: 50; margin: 0; padding: 18rpx 28rpx calc(18rpx + env(safe-area-inset-bottom)); background: white; border-top: 1px solid #e1e8df; display: flex; gap: 18rpx; }
-.submit-btn,.draft-btn { margin: 0; border-radius: 14rpx; line-height: 88rpx; height: 88rpx; font-size: 28rpx; font-weight: 600; box-shadow: none; }
-.submit-btn { flex: 1.4; background: var(--field-brand); }.draft-btn { flex: 1; color: var(--field-brand); background: #edf3e8; padding: 0 12rpx; }
+.submit-btn,.draft-btn { min-width: 0; padding: 0 6rpx; margin: 0; border-radius: 14rpx; line-height: 88rpx; height: 88rpx; font-size: 28rpx; font-weight: 600; box-shadow: none; }
+.submit-btn { flex: 1.4; background: var(--field-brand); }.draft-btn { flex: 1.25; font-size: 25rpx; color: var(--field-brand); background: #edf3e8; padding: 0 4rpx; }
 .submit-btn::after,.draft-btn::after { border: 0; }.submit-btn[disabled],.draft-btn[disabled] { opacity: .55; }
 .validation-hint { display: block; color: #ad4d36; font-size: 23rpx; margin-top: 10rpx; }
 .draft-notice { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 22rpx; background: #eaf2e3; border-radius: 16rpx; font-size: 26rpx; margin-bottom: 24rpx; }.draft-notice text { display: block; }.draft-notice button { font-size: 24rpx; margin: 0; color: #27664b; background: white; line-height: 72rpx; flex-shrink: 0; }.draft-notice button::after { border: 0; }.saved-hint { font-size: 23rpx; color: #677c5f; padding: 0 4rpx 22rpx; }

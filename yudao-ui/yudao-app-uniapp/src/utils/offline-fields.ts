@@ -1,3 +1,4 @@
+import { mediaKind } from './field-media';
 import { animalFormConfigs } from '@/pages/animal/form-config';
 import { environmentConfigs } from '@/pages/environment/form-config';
 
@@ -42,10 +43,8 @@ export function offlineFields(payload: any): OfflineField[] {
       });
     } else {
       const key = String([...path].reverse().find(item => typeof item === 'string') || '');
-      const media = /photo|image|attachment|audio|video|recording/i.test(key);
-      const image = media && !/audio|video|recording/i.test(key);
       result.push({ path, label: caption.join(' · '), value,
-        kind: image ? 'image' : media ? 'attachment' : typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'number' : 'text' });
+        kind: mediaKind(key) || (typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'number' : 'text') });
     }
   }
   walk(payload, [], []);
