@@ -8,6 +8,8 @@
       </view>
     </view>
 
+    <FieldStatus :work="work" photo :location="kind !== 'station'" :has-position="!!(form.longitude && form.latitude)"
+      :busy="locating || savingDraft || submitting" @save="saveDraft" />
     <view class="form-card">
       <view v-for="field in config.fields" :key="field.key" class="form-item" :class="{ hidden: field.type === 'location' && kind !== 'station' }">
         <text class="label">{{ field.label }}<text v-if="field.required" class="required"> *</text></text>
@@ -33,25 +35,29 @@
         </picker>
         <view v-else-if="field.type === 'location'" class="location-button" @click="locate">
           <uni-icons type="location-filled" size="18" color="#2e7d32" />
-          <text>{{ locating ? '正在定位...' : '获取当前位置并填写经纬度' }}</text>
+          <text>{{ locating ? '取消定位' : '获取当前位置并填写经纬度' }}</text>
         </view>
       </view>
     </view>
 
     <view class="submit-wrap">
-      <view class="draft-actions">
+      <view v-if="!work.trial" class="draft-actions">
         <button size="mini" :disabled="submitting || completed || savingDraft" @click="saveDraft">保存草稿</button>
+        <button v-if="!isEdit" size="mini" :disabled="submitting || savingDraft || completed || locating" @click="submit(true)">仅保存到手机</button>
         <button v-if="draftAvailable" size="mini" :disabled="submitting || savingDraft" @click="restoreDraft">继续填写</button>
       </view>
-      <button class="submit" :style="{ backgroundColor: config.color }" :loading="submitting" :disabled="submitting || completed || savingDraft" @click="submit">
-        {{ isEdit ? '保存修改' : '提交数据' }}
+      <button class="submit" :style="{ backgroundColor: config.color }" :loading="submitting" :disabled="submitting || completed || savingDraft" @click="submit(false)">
+        {{ work.trial ? '保存离线试采' : isEdit ? '保存修改' : '提交审核' }}
       </button>
-      <text v-if="!isEdit" class="offline-tip">无网络时将安全保存到本机，联网后可在首页同步。</text>
+      <text v-if="!work.trial && !isEdit" class="offline-tip">无网络时将安全保存到本机，联网后可在首页同步。</text>
     </view>
   </scroll-view>
 </template>
 
 <script lang="ts">
+import FieldStatus from '@/components/FieldStatus.vue';
+import { useFieldLocation } from '@/utils/field-location';
+
 import { computed, defineComponent, onMounted, reactive, ref } from 'vue';
 import { environmentApi, type EnvironmentKind } from '@/api/environment';
 import { checkOnline, notifyReviewSaved, saveForReview } from '@/utils/offline';
@@ -61,13 +67,15 @@ import { environmentConfigs, isEnvironmentKind, type EnvironmentField } from './
 
 export default defineComponent({
   name: 'EnvironmentRecord',
+  components: { FieldStatus },
   setup() {
     const kind = ref<EnvironmentKind>('meteorology');
     const recordId = ref<number | null>(null);
     const isEdit = computed(() => !!recordId.value);
     const form = reactive<Record<string, any>>({});
     const submitting = ref(false);
-    const locating = ref(false);
+    const gps = useFieldLocation();
+    const locating = gps.locating;
     const completed = ref(false);
     const owner = accountScope();
     const config = computed(() => environmentConfigs[kind.value]);
@@ -101,19 +109,10 @@ export default defineComponent({
       if (item) form[field.key] = item.value;
     };
 
-    const locate = () => {
-      locating.value = true;
-      uni.getLocation({
-        type: 'wgs84',
-        success: (res: any) => {
-          form.longitude = Number(res.longitude).toFixed(6);
-          form.latitude = Number(res.latitude).toFixed(6);
-          uni.showToast({ title: '定位成功', icon: 'success' });
-        },
-        fail: () => uni.showToast({ title: '定位失败，请检查权限', icon: 'none' }),
-        complete: () => { locating.value = false; }
-      });
-    };
+    const locate = () => gps.locate(fix => {
+      form.longitude = fix.longitude.toFixed(6);
+      form.latitude = fix.latitude.toFixed(6);
+    });
 
     const loadRecord = async () => {
       if (!recordId.value) return;
@@ -155,14 +154,21 @@ export default defineComponent({
       return true;
     };
 
-    const submit = async () => {
-      if (submitting.value || completed.value || draft.saving.value || !validate()) return;
+    const submit = async (local = false) => {
+      if (submitting.value || completed.value || draft.saving.value || locating.value) return;
+      if (draft.work.trial) return draft.save();
+      if (!validate()) return;
       const payload = buildPayload();
       submitting.value = true;
       try {
         assertAccountScope(owner);
+        if (isEdit.value && !await checkOnline()) {
+          await draft.save();
+          if (!draft.work.failed) uni.showToast({ title: '修改已存草稿，联网后再提交', icon: 'none' });
+          return;
+        }
+        if (!await draft.beginSubmit(!local)) return;
         if (isEdit.value) {
-          if (!await checkOnline()) throw new Error('修改已有数据需要联网');
           assertAccountScope(owner);
           await environmentApi.update(kind.value, payload);
           uni.showToast({ title: '修改成功', icon: 'success' });
@@ -171,9 +177,9 @@ export default defineComponent({
             module: 'environment', apiType: kind.value, title: config.value.title,
             subtitle: payload.stationName || payload.name || dateValue(payload.recordDate || payload.usageDate),
             payload
-          }, owner, draft.clientRecordId.value));
+          }, owner, draft.clientRecordId.value, local, draft.files));
         }
-        draft.clearUsedDraft();
+        if (await draft.finish() === false) return;
         completed.value = true;
         setTimeout(() => uni.navigateBack(), 1000);
       } catch (e: any) {
@@ -192,12 +198,16 @@ export default defineComponent({
       recordId.value = options.id ? Number(options.id) : null;
       initializeForm();
       uni.setNavigationBarTitle({ title: `${isEdit.value ? '编辑' : '新增'}${config.value.title}` });
-      try { await loadRecord(); } finally { draft.initialize(options.resume === '1'); }
+      if (owner && recordId.value && !options.workId && !options.resume) {
+        try { await loadRecord(); }
+        catch { return; }
+      }
+      await draft.initialize(options);
     });
 
     return {
       kind, config, form, isEdit, submitting, locating, completed,
-      draftAvailable: draft.available, savingDraft: draft.saving, saveDraft: draft.save, restoreDraft: draft.restore,
+      work: draft.work, draftAvailable: draft.available, savingDraft: draft.saving, saveDraft: draft.save, restoreDraft: draft.restore,
       dateValue, setDate, selectIndex, selectLabel, setSelect, locate, submit
     };
   }

@@ -66,19 +66,20 @@
     </scroll-view>
 
     <!-- 新建按钮 -->
-    <view class="fab-btn" @click="showModal = true">
+    <view class="fab-btn" @click="openModal">
       <text class="fab-icon">＋</text>
       <text class="fab-text">新建样地</text>
     </view>
 
     <!-- 新建弹窗 -->
-    <view class="modal-mask" v-if="showModal" @click.self="showModal = false">
+    <view class="modal-mask" v-if="showModal" @click.self="closeModal">
       <view class="modal-box">
         <view class="modal-header">
           <text class="modal-title">新建样地</text>
-          <text class="modal-close" @click="showModal = false">✕</text>
+          <text class="modal-close" @click="closeModal">✕</text>
         </view>
         <view class="modal-body">
+          <FieldStatus :work="work" :busy="savingDraft || submitting" photo :has-position="!!(form.longitude && form.latitude)" @save="saveDraft" />
           <view class="form-item">
             <text class="form-label">名称 *</text>
             <view class="input-wrap"><input v-model="form.name" placeholder="如：苍山冷杉人工林样地" /></view>
@@ -99,7 +100,7 @@
             <text class="form-label">经度</text>
             <view class="gps-row">
               <view class="input-wrap flex-1"><input type="digit" v-model="form.longitude" placeholder="经度" /></view>
-              <button class="gps-btn" @click="fetchGps">🛰 GPS</button>
+              <button class="gps-btn" @click="fetchGps">{{ locating ? '取消' : '定位' }}</button>
             </view>
           </view>
           <view class="form-item">
@@ -116,9 +117,9 @@
           </view>
         </view>
         <view class="modal-footer">
-          <button class="btn-cancel" @click="showModal = false">取消</button>
-          <button size="mini" :disabled="submitting || savingDraft" @click="saveDraft">保存草稿</button>
-          <button class="btn-submit" :loading="submitting" :disabled="submitting" @click="handleCreate">提交审核</button>
+          <button class="btn-cancel" :disabled="submitting || savingDraft" @click="closeModal">取消</button>
+          <button v-if="!work.trial" class="btn-cancel" :disabled="submitting || savingDraft" @click="handleCreate(true)">仅存手机</button>
+          <button class="btn-submit" :loading="submitting" :disabled="submitting || savingDraft" @click="handleCreate(false)">{{ work.trial ? '保存试采' : '提交审核' }}</button>
         </view>
       </view>
     </view>
@@ -126,8 +127,10 @@
 </template>
 
 <script lang="ts">
+import FieldStatus from '@/components/FieldStatus.vue';
+import { useFieldLocation } from '@/utils/field-location';
 import { defineComponent, ref, computed, onMounted } from 'vue';
-import { newSubmissionId, notifyReviewSaved, saveForReview } from '@/utils/offline';
+import { notifyReviewSaved, saveForReview } from '@/utils/offline';
 import { accountScope } from '@/utils/account-scope';
 import { useSurveyDraft } from '@/utils/survey-draft';
 import { siteReferences } from '@/utils/offline-reference';
@@ -146,6 +149,7 @@ interface SiteItem {
 
 export default defineComponent({
   name: 'PlantSite',
+  components: { FieldStatus },
   setup() {
     const loading = ref(false);
     const submitting = ref(false);
@@ -159,6 +163,10 @@ export default defineComponent({
     });
 
     const owner = accountScope();
+    const page = getCurrentPages().slice(-1)[0] as any;
+    const opts = page?.$page?.options || page?.options || {};
+    const gps = useFieldLocation();
+
     const referenceDate = ref(0), referenceError = ref('');
     const draft = useSurveyDraft(owner, () => 'plant:site',
       () => '/pages/plant/site',
@@ -175,6 +183,7 @@ export default defineComponent({
     });
 
     const fetchList = async () => {
+      if (!owner || owner !== accountScope()) return;
       loading.value = true;
       try {
         const result = await siteReferences();
@@ -188,23 +197,28 @@ export default defineComponent({
       }
     };
 
-    const fetchGps = () => {
-      uni.getLocation({
-        type: 'wgs84',
-        success: (res) => {
-          form.value.longitude = res.longitude.toFixed(6);
-          form.value.latitude = res.latitude.toFixed(6);
-          if (res.altitude) form.value.altitude = Math.round(res.altitude).toString();
-          uni.showToast({ title: 'GPS定位成功', icon: 'success' });
-        },
-        fail: () => {
-          uni.showToast({ title: '定位失败，请手动输入', icon: 'none' });
-        }
-      });
+    const fetchGps = () => gps.locate(fix => {
+      form.value.longitude = fix.longitude.toFixed(6);
+      form.value.latitude = fix.latitude.toFixed(6);
+      if (fix.altitude !== undefined) form.value.altitude = Math.round(fix.altitude).toString();
+    });
+
+    const closeModal = async () => {
+      if (submitting.value || draft.saving.value) return;
+      gps.cancel();
+      if (await draft.closeForm()) showModal.value = false;
+    };
+    const openModal = async () => {
+      if (showModal.value || submitting.value || !await draft.closeForm()) return;
+      form.value = { name: '', code: '', placeName: '', placeCode: '', longitude: '', latitude: '', altitude: '', description: '' };
+      await draft.initialize({ trial: opts.trial });
+      showModal.value = true;
     };
 
-    const handleCreate = async () => {
+    const handleCreate = async (local = false) => {
       if (submitting.value || draft.saving.value) return;
+      if (draft.work.trial) return draft.save();
+      if (gps.locating.value) { uni.showToast({ title: '请先完成或取消定位', icon: 'none' }); return; }
       if (!form.value.name || !form.value.code) {
         uni.showToast({ title: '名称和编码必填', icon: 'none' });
         return;
@@ -221,6 +235,7 @@ export default defineComponent({
       };
       submitting.value = true;
       try {
+        if (!await draft.beginSubmit(!local)) return;
         const offlineRecord = {
           module: 'plant' as const,
           apiType: 'monitor-site',
@@ -228,11 +243,10 @@ export default defineComponent({
           subtitle: `${payload.code}${payload.placeName ? ` | ${payload.placeName}` : ''}`,
           payload
         };
-        notifyReviewSaved(await saveForReview(offlineRecord, owner, draft.clientRecordId.value));
-        draft.clearUsedDraft();
-        draft.clientRecordId.value = newSubmissionId();
+        notifyReviewSaved(await saveForReview(offlineRecord, owner, draft.clientRecordId.value, local, draft.files));
+        if (await draft.finish() === false) return;
         showModal.value = false;
-        form.value = { name: '', code: '', placeName: '', placeCode: '', longitude: '', latitude: '', altitude: '', description: '' };
+        if (opts.workId || opts.newForm) uni.navigateBack();
       } catch (e: any) {
         uni.showToast({ title: e?.message || '提交失败', icon: 'none' });
       } finally { submitting.value = false; }
@@ -244,13 +258,13 @@ export default defineComponent({
       });
     };
 
-    onMounted(() => {
-      const page = getCurrentPages().slice(-1)[0] as any;
-      draft.initialize((page?.$page?.options || page?.options)?.resume === '1');
-      fetchList();
+    onMounted(async () => {
+      if (owner) void fetchList();
+      await draft.initialize(opts);
+      if (opts.newForm || opts.workId) showModal.value = true;
     });
 
-    return { referenceDate, referenceError, fetchList, draftAvailable: draft.available,
+    return { work: draft.work, closeModal, openModal, locating: gps.locating, referenceDate, referenceError, fetchList, draftAvailable: draft.available,
       savingDraft: draft.saving, saveDraft: draft.save, restoreDraft: draft.restore, loading, submitting, searchQuery, showModal, list, filteredList, form, fetchGps, handleCreate, goToQuadrat };
   }
 });
@@ -333,7 +347,7 @@ export default defineComponent({
 .modal-header { display: flex; justify-content: space-between; align-items: center; padding: 32rpx 32rpx 16rpx; }
 .modal-title { font-size: 32rpx; font-weight: 700; color: #1b5e20; }
 .modal-close { font-size: 36rpx; color: #999; padding: 10rpx; }
-.modal-body { flex: 1; padding: 0 32rpx 20rpx; overflow-y: auto; }
+.modal-body { flex: 1; min-height: 0; padding: 0 32rpx 20rpx; overflow-y: auto; }
 .modal-footer { display: flex; gap: 20rpx; padding: 20rpx 32rpx 40rpx; }
 .btn-cancel { flex: 1; background: #f5f5f5; color: #666; border: none; border-radius: 16rpx; height: 84rpx; line-height: 84rpx; font-size: 28rpx; }
 .btn-submit { flex: 1; background: linear-gradient(135deg, #2e7d32, #43a047); color: #fff; border: none; border-radius: 16rpx; height: 84rpx; line-height: 84rpx; font-size: 28rpx; font-weight: 600; }
@@ -347,4 +361,5 @@ export default defineComponent({
 .gps-row { display: flex; gap: 16rpx; align-items: center; }
 .flex-1 { flex: 1; }
 .gps-btn { background: #e8f5e9; color: #2e7d32; border: 1px solid #a5d6a7; border-radius: 12rpx; font-size: 24rpx; padding: 0 24rpx; height: 68rpx; line-height: 68rpx; white-space: nowrap; }
+.modal-footer button { padding: 0 10rpx; min-width: 0; font-size: 26rpx; }
 </style>

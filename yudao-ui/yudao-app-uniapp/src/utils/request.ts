@@ -56,9 +56,9 @@ export function request<T = any>(options: RequestOptions): Promise<T> {
           const result = data as any;
           
           // 芋道后端返回统一 CommonResult 结构
-          if (result.code === 0) {
+          if (result?.code === 0) {
             resolve(result.data as T);
-          } else if (result.code === 401) {
+          } else if (result?.code === 401) {
             // 令牌失效/到期，清空登录状态并路由至登录页
             // A late response from the previous login must not clear a newer session.
             if (headers.Authorization && headers.Authorization !== `Bearer ${authStore.token}`) {
@@ -79,6 +79,10 @@ export function request<T = any>(options: RequestOptions): Promise<T> {
             }, 1500);
             reject(new Error(result.msg || 'Unauthorized'));
           } else {
+            if (typeof result?.code !== 'number') {
+              reject(new Error('服务返回格式异常，请核对请求结果。'));
+              return;
+            }
             // 业务级非 0 报错（如密码错误、样地不存在等）
             if (!options.silent) uni.showToast({
               title: result.msg || '请求执行失败',
