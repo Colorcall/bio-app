@@ -31,6 +31,12 @@ public class AppDataSubmissionController {
         return success(service.create(reqVO, getLoginUserId()));
     }
 
+    @PostMapping("/receipt")
+    @Operation(summary = "按原请求核验本人提交回执，无匹配编号时返回 0")
+    public CommonResult<Long> receipt(@Valid @RequestBody AppDataSubmissionCreateReqVO reqVO) {
+        return success(service.receipt(reqVO, getLoginUserId()));
+    }
+
     @GetMapping("/my-page")
     @Operation(summary = "查询我提交的数据")
     public CommonResult<PageResult<AppDataSubmissionRespVO>> getMyPage(@Valid AppDataSubmissionPageReqVO reqVO) {

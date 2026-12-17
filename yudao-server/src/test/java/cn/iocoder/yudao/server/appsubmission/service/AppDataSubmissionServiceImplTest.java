@@ -9,7 +9,9 @@ import cn.iocoder.yudao.server.appsubmission.controller.vo.AppDataSubmissionCrea
 import cn.iocoder.yudao.server.appsubmission.controller.vo.AppDataSubmissionReviewReqVO;
 import cn.iocoder.yudao.server.appsubmission.dal.AppDataSubmissionDO;
 import cn.iocoder.yudao.server.appsubmission.dal.AppDataSubmissionMapper;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
 import org.mockito.ArgumentCaptor;
 
 import javax.validation.Validation;
@@ -25,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -302,6 +305,123 @@ class AppDataSubmissionServiceImplTest {
         Field field = target.getClass().getDeclaredField(fieldName);
         field.setAccessible(true);
         field.set(target, value);
+    }
+
+    private AppDataSubmissionCreateReqVO weather(String station) {
+        AppDataSubmissionCreateReqVO request = new AppDataSubmissionCreateReqVO();
+        request.setModuleType("ENV_METEOROLOGY");
+        request.setBizTitle("气象监测");
+        request.setBizSummary(station);
+        request.setClientRecordId("TEST-ACK-02");
+        request.setPayload(Map.of("stationName", station, "recordDate", "2026-12-17 00:00:00"));
+        return request;
+    }
+
+    private AppDataSubmissionDO firstSubmission(Fixture f) {
+        TenantContextHolder.setTenantId(72L);
+        when(f.mapper.insert(any(AppDataSubmissionDO.class))).thenAnswer(call -> {
+            AppDataSubmissionDO row = call.getArgument(0);
+            row.setId(91002L);
+            return 1;
+        });
+        assertEquals(91002L, f.service.create(weather("STATION"), 7101L));
+        ArgumentCaptor<AppDataSubmissionDO> saved = ArgumentCaptor.forClass(AppDataSubmissionDO.class);
+        verify(f.mapper).insert(saved.capture());
+        assertNotNull(saved.getValue().getClientRequestHash());
+        return saved.getValue();
+    }
+
+    @Test
+    void lostResponseReturnsSameReceiptWithoutCreatingAgain() throws Exception {
+        Fixture f = fixture();
+        AppDataSubmissionDO prior = firstSubmission(f);
+        when(f.mapper.selectByClientRecordId(72L, 7101L, "TEST-ACK-02")).thenReturn(prior);
+        assertEquals(91002L, f.service.create(weather("STATION"), 7101L));
+        assertEquals(91002L, f.service.receipt(weather("STATION"), 7101L));
+        verify(f.mapper, times(1)).insert(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void sameIdDoesNotApproveDifferentContent() throws Exception {
+        Fixture f = fixture();
+        AppDataSubmissionDO prior = firstSubmission(f);
+        when(f.mapper.selectByClientRecordId(72L, 7101L, "TEST-ACK-02")).thenReturn(prior);
+        assertThrows(ServiceException.class, () -> f.service.create(weather("CHANGED"), 7101L));
+        AppDataSubmissionCreateReqVO changed = weather("STATION");
+        changed.setBizTitle("变更标题");
+        assertThrows(ServiceException.class, () -> f.service.receipt(changed, 7101L));
+        changed.setBizTitle("气象监测");
+        changed.setPayload(Map.of("stationName", "CHANGED"));
+        assertThrows(ServiceException.class, () -> f.service.receipt(changed, 7101L));
+        verify(f.mapper, times(1)).insert(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void duplicateInsertReReadsWinningReceipt() throws Exception {
+        AppDataSubmissionDO prior = firstSubmission(fixture());
+        Fixture f = fixture();
+        when(f.mapper.selectByClientRecordId(72L, 7101L, "TEST-ACK-02")).thenReturn(null, prior);
+        when(f.mapper.insert(any(AppDataSubmissionDO.class))).thenThrow(new DuplicateKeyException("duplicate"));
+        assertEquals(91002L, f.service.create(weather("STATION"), 7101L));
+        verify(f.mapper, times(2)).selectByClientRecordId(72L, 7101L, "TEST-ACK-02");
+    }
+
+    @Test
+    void receiptChecksOriginalHashAfterReviewAndIgnoresMapOrder() throws Exception {
+        AppDataSubmissionDO prior = firstSubmission(fixture());
+        prior.setPayload("{}");
+        Fixture f = fixture();
+        when(f.mapper.selectByClientRecordId(72L, 7101L, "TEST-ACK-02")).thenReturn(prior);
+        AppDataSubmissionCreateReqVO same = weather("STATION");
+        Map<String, Object> reordered = new java.util.LinkedHashMap<>();
+        reordered.put("stationName", "STATION");
+        reordered.put("recordDate", "2026-12-17 00:00:00");
+        same.setPayload(reordered);
+        assertEquals(91002L, f.service.receipt(same, 7101L));
+        verify(f.mapper, never()).insert(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void missingReceiptIsReadOnlyAndScopedToTenantAndSubmitter() throws Exception {
+        AppDataSubmissionDO prior = firstSubmission(fixture());
+        Fixture f = fixture();
+        when(f.mapper.selectByClientRecordId(72L, 7101L, "TEST-ACK-02")).thenReturn(prior);
+        assertEquals(0L, f.service.receipt(weather("STATION"), 7202L));
+        TenantContextHolder.setTenantId(71L);
+        assertEquals(0L, f.service.receipt(weather("STATION"), 7101L));
+        verify(f.mapper).selectByClientRecordId(72L, 7202L, "TEST-ACK-02");
+        verify(f.mapper).selectByClientRecordId(71L, 7101L, "TEST-ACK-02");
+        verify(f.mapper, never()).insert(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void retryDoesNotAcknowledgeOrReplaceAnUnverifiableRecord() throws Exception {
+        AppDataSubmissionDO prior = firstSubmission(fixture());
+        Fixture f = fixture();
+        var req = weather("STATION");
+        assertThrows(ServiceException.class, () -> f.service.create(req, null));
+        when(f.mapper.selectByClientRecordId(72L, 7101L, "TEST-ACK-02")).thenReturn(prior);
+        prior.setId(0L);
+        assertThrows(ServiceException.class, () -> f.service.create(req, 7101L));
+        assertThrows(ServiceException.class, () -> f.service.receipt(req, 7101L));
+        prior.setId(91002L);
+        prior.setClientRequestHash(null);
+        assertEquals(1_009_001_010, assertThrows(ServiceException.class, () -> f.service.create(req, 7101L)).getCode());
+        verify(f.mapper, never()).insert(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void receiptRefusesInvalidIdentifiersAndUnverifiableSnapshots() throws Exception {
+        AppDataSubmissionDO prior = firstSubmission(fixture());
+        Fixture f = fixture();
+        AppDataSubmissionCreateReqVO request = weather("STATION");
+        request.setClientRecordId(null);
+        assertThrows(ServiceException.class, () -> f.service.receipt(request, 7101L));
+        assertThrows(ServiceException.class, () -> f.service.receipt(weather("STATION"), null));
+        when(f.mapper.selectByClientRecordId(72L, 7101L, "TEST-ACK-02")).thenReturn(prior);
+        prior.setClientRequestHash(null);
+        assertThrows(ServiceException.class, () -> f.service.receipt(weather("STATION"), 7101L));
+        verify(f.mapper, never()).insert(any(AppDataSubmissionDO.class));
     }
 
     private record Fixture(AppDataSubmissionServiceImpl service, AppDataSubmissionMapper mapper) {

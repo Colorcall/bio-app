@@ -1,6 +1,7 @@
+import { surveyPositions } from './survey-location';
 import { mediaKind } from './field-media';
 import { fileApi } from '@/api/infra/file';
-import { appSubmissionApi, type SubmissionModuleType } from '@/api/app/submission';
+import { appSubmissionApi, type SubmissionModuleType, type SubmissionRequest } from '@/api/app/submission';
 import { normalizeAnimalPayload } from '@/utils/animal-payload';
 
 import { accountScope, assertAccountScope, requireAccountScope } from '@/utils/account-scope';
@@ -24,6 +25,7 @@ export interface OfflineRecord extends SubmissionInput {
   awaitingReceipt?: boolean;
   syncOnReconnect?: boolean;
   revision?: number;
+  localPreviews?: Array<{ local: string; remote: string }>;
   attachmentsTotal: number;
   attachmentsUploaded: number;
 }
@@ -153,15 +155,22 @@ export async function persistentPayload<T>(payload: T, files = new Map<string, s
     }
     // #endif
     // #ifndef H5
-    if (isLocalFile(value) && (!String(value).startsWith('_doc/') || value.startsWith('_doc/uniapp_temp/'))) {
+    if (isLocalFile(value) && (!String(value).startsWith('_doc/') || temporaryMedia(value))) {
       return new Promise<string>((resolve, reject) => uni.saveFile({
         tempFilePath: value,
         success: result => {
           // saveFile may move the temporary file. Reuse this path on every autosave and queue write.
-          if (!result.savedFilePath) return reject(new Error('未取得已保存的文件路径。'));
+          if (!result.savedFilePath || temporaryMedia(result.savedFilePath)) return reject(new Error('未取得持久文件路径。'));
           files.set(value, result.savedFilePath);
           files.set(result.savedFilePath, result.savedFilePath);
-          resolve(result.savedFilePath);
+          void mediaReadable(result.savedFilePath).then(ok => {
+            if (ok === false) {
+              files.delete(value);
+              files.delete(result.savedFilePath);
+              return reject(new Error('已保存的附件无法读取，请重新选择。'));
+            }
+            resolve(result.savedFilePath);
+          }, reject);
         },
         fail: () => reject(new Error('附件持久保存失败，请保留表单并重试。'))
       }));
@@ -176,7 +185,7 @@ export function isLocalFile(path: any): boolean {
   return (
     !!path &&
     typeof path === 'string' &&
-    (path.startsWith('http://tmp') ||
+    (/^https?:\/\/tmp\//.test(path) ||
       path.startsWith('file://') ||
       path.startsWith('wxfile://') ||
       path.startsWith('content://') ||
@@ -186,6 +195,59 @@ export function isLocalFile(path: any): boolean {
       path.startsWith('data:') ||
       path.startsWith('_doc/'))
   );
+}
+
+export function temporaryMedia(path: string): boolean {
+  return /^_doc\/uniapp_temp(?:_\d+)?\//.test(path);
+}
+
+export function localMediaPaths(value: unknown, paths = new Set<string>(), field = ''): Set<string> {
+  if (typeof value === 'string' && mediaKind(field) && isLocalFile(value)) paths.add(value);
+  if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      localMediaPaths(item, paths, Array.isArray(value) ? field : key);
+    }
+  }
+  return paths;
+}
+
+// Only probe app-owned paths. User-entered strings, server URLs and legacy
+// documents outside the sandbox never trigger a filesystem read here.
+export function mediaReadable(path: string): Promise<boolean | undefined> {
+  // #ifdef APP-PLUS
+  if (path.startsWith('_doc/') && typeof plus !== 'undefined' && typeof plus.io?.resolveLocalFileSystemURL === 'function') {
+    return new Promise(resolve => {
+      const timer = setTimeout(() => resolve(undefined), 3500);
+      const done = (result?: boolean) => {
+        clearTimeout(timer);
+        resolve(result);
+      };
+      try {
+        plus.io.resolveLocalFileSystemURL(path, entry => done(!!entry.isFile), () => done(false));
+      } catch { done(); }
+    });
+  }
+  // #endif
+  // #ifdef APP-HARMONY
+  if (/^(?:file:\/\/\/data\/storage\/|\/data\/storage\/)/.test(path) && typeof uni.getFileInfo === 'function') {
+    return new Promise(resolve => {
+      const timer = setTimeout(() => resolve(undefined), 3500);
+      uni.getFileInfo({
+        filePath: path,
+        success: res => resolve(res.size > 0),
+        fail: () => resolve(false),
+        complete: () => clearTimeout(timer)
+      });
+    });
+  }
+  // #endif
+  return Promise.resolve(undefined);
+}
+
+export async function unavailableMedia(value: unknown) {
+  const paths = Array.from(localMediaPaths(value));
+  const valid = await Promise.all(paths.map(mediaReadable));
+  return paths.filter((_, i) => valid[i] === false);
 }
 
 function attachmentCount(payload: unknown, field = ''): number {
@@ -283,10 +345,24 @@ export async function updateOfflineRecord(
     const record = (await scopedRecords(owner)).find(item => item.localId === localId);
     if (!record) throw new Error('该暂存已同步或删除，请刷新列表。');
     assertEditable(record);
+    // Audit metadata belongs to the recorded coordinates, never to manual edits.
+    if (record.payload.fieldLocationProof && JSON.stringify(surveyPositions(record.apiType, payload))
+      === JSON.stringify(surveyPositions(record.apiType, record.payload))) {
+      payload.fieldLocationProof = record.payload.fieldLocationProof;
+    } else delete payload.fieldLocationProof;
+    const urls = new Set<string>();
+    function collect(value: any, field = '') {
+      if (typeof value === 'string' && mediaKind(field)) urls.add(value);
+      if (value && typeof value === 'object') {
+        for (const [name, child] of Object.entries(value)) collect(child, Array.isArray(value) ? field : name);
+      }
+    }
+    collect(payload);
+    const localPreviews = record.localPreviews?.filter(item => urls.has(item.remote));
     const remaining = attachmentCount(payload);
     const uploaded = Math.max(0, record.attachmentsUploaded
       - Math.max(0, remaining - attachmentCount(record.payload)));
-    await storeRecord({ ...record, title: changes.title, subtitle: changes.subtitle, payload,
+    await storeRecord({ ...record, localPreviews, title: changes.title, subtitle: changes.subtitle, payload,
       revision: (record.revision || 0) + 1, status: 'pending', error: undefined,
       attachmentsTotal: uploaded + remaining, attachmentsUploaded: uploaded });
   } finally { syncing.delete(key); }
@@ -333,15 +409,17 @@ export async function scheduleOnce(row: OfflineRecord, enabled: boolean) {
 
 export async function uploadLocalFilesInPayload(
   payload: any, upload: (path: string) => Promise<string> = fileApi.uploadFile,
-  onUploaded?: () => Promise<void>, field = ''
+  onUploaded?: (local: string, remote: string) => Promise<void>, field = ''
 ): Promise<void> {
   if (!payload || typeof payload !== 'object') return;
   for (const key of Object.keys(payload)) {
     const value = payload[key];
     const name = Array.isArray(payload) ? field : key;
     if (mediaKind(name) && isLocalFile(value)) {
-      payload[key] = await upload(value);
-      if (onUploaded) await onUploaded();
+      const remote = await upload(value);
+      if (typeof remote !== 'string' || !remote.trim() || isLocalFile(remote)) throw new Error('附件上传未返回可用地址');
+      payload[key] = remote;
+      if (onUploaded) await onUploaded(value, remote);
     } else if (value && typeof value === 'object') {
       await uploadLocalFilesInPayload(value, upload, onUploaded, name);
     }
@@ -362,8 +440,69 @@ export interface SyncProgress {
 }
 type ProgressHandler = (progress: SyncProgress) => void;
 
+function submissionRequest(record: OfflineRecord): SubmissionRequest {
+  const moduleType = moduleTypes[record.module]?.[record.apiType];
+  if (!moduleType) throw new Error('该记录类型暂不支持同步');
+  return {
+    clientRecordId: record.localId, moduleType, bizTitle: record.title,
+    bizSummary: record.subtitle, payload: record.payload
+  };
+}
+
+const validReceipt = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+
+// A lookup is scoped by the authenticated account on both ends. Only a
+// verified positive receipt can remove a row. A zero requires a second,
+// explicit confirmation and reuses the exact frozen client ID and content.
+export async function verifyReceipt(row: OfflineRecord, askToRetry?: () => Promise<boolean>) {
+  const { owner, localId } = row;
+  assertAccountScope(owner);
+  const key = syncKey(owner, localId);
+  if (syncing.has(key)) throw new Error('正在核验，请勿重复操作。');
+  syncing.add(key);
+  async function frozen() {
+    const saved = (await scopedRecords(owner)).find(r => r.localId === localId);
+    if (!saved?.awaitingReceipt || (row.revision || 0) !== (saved.revision || 0)) {
+      throw new Error('记录已变化，请刷新后核对。');
+    }
+    return saved;
+  }
+  let original: OfflineRecord;
+  try {
+    original = await frozen();
+    assertAccountScope(owner);
+    const query = submissionRequest(original);
+    const receipt = await appSubmissionApi.receipt(query);
+    const latest = await frozen();
+    if (JSON.stringify(query) !== JSON.stringify(submissionRequest(latest))) {
+      throw new Error('原提交内容已变化，请核对。');
+    }
+    if (validReceipt(receipt)) {
+      await deleteRecord(owner, localId);
+      uni.$emit('field:synced');
+      return { status: 'received' as const, receipt };
+    }
+    if (receipt !== 0) throw new Error('回执无效，已保留原记录，未重新提交。');
+    assertAccountScope(owner);
+    if (!askToRetry || !await askToRetry()) return { status: 'missing' as const };
+  } finally {
+    syncing.delete(key);
+  }
+  assertAccountScope(owner);
+  if (!await pushRecord(original, undefined, undefined, true)) throw new Error('记录已变更，请重新核验。');
+  uni.$emit('field:synced');
+  return { status: 'retried' as const };
+}
+
+export function localPreview(record: OfflineRecord, url: string) {
+  if (record.owner !== accountScope()) return '';
+  const path = record.localPreviews?.find(entry => entry.remote === url)?.local;
+  return path && isLocalFile(path) ? path : url;
+}
+
 async function pushRecord(record: OfflineRecord, onProgress?: ProgressHandler,
-  automatic?: () => boolean): Promise<boolean> {
+  automatic?: () => boolean, verifiedRetry = false): Promise<boolean> {
   const { owner, localId } = record;
   const key = syncKey(owner, localId);
   if (syncing.has(key)) throw new Error('此记录正在同步');
@@ -373,6 +512,9 @@ async function pushRecord(record: OfflineRecord, onProgress?: ProgressHandler,
     // Re-read after taking the lock so a cancelled or already-sent row is never replayed.
     const current = (await scopedRecords(owner)).find(r => r.localId === localId);
     if (!current || (current.revision || 0) !== (record.revision || 0)) return false;
+    if (current.awaitingReceipt && !verifiedRetry) throw new Error('请先核验上次提交回执。');
+    if (verifiedRetry && (!current.awaitingReceipt || JSON.stringify(submissionRequest(current)) !== JSON.stringify(submissionRequest(record)))) return false;
+    if (!automatic && current.syncOnReconnect) throw new Error('此条已安排联网同步，请先取消。');
     if (automatic && (!automatic() || !current.syncOnReconnect || current.awaitingReceipt)) return false;
     record = current;
     record.revision = (record.revision || 0) + 1;
@@ -390,7 +532,8 @@ async function pushRecord(record: OfflineRecord, onProgress?: ProgressHandler,
       assertAccountScope(owner);
       if (automatic && !automatic()) throw new Error('已暂停，请手动确认同步。');
       return fileApi.uploadFile(path);
-    }, async () => {
+    }, async (local, remote) => {
+      (record.localPreviews ||= []).push({ local, remote });
       record.attachmentsUploaded++;
       await storeRecord(record);
       progress('attachments');
@@ -412,21 +555,15 @@ async function pushRecord(record: OfflineRecord, onProgress?: ProgressHandler,
       record.awaitingReceipt = false;
       throw new Error('已暂停，请手动确认同步。');
     }
-    const receipt = await appSubmissionApi.create({
-      clientRecordId: localId,
-      moduleType,
-      bizTitle: record.title,
-      bizSummary: record.subtitle,
-      payload: record.payload
-    });
-    if (typeof receipt !== 'number' || !Number.isSafeInteger(receipt) || receipt <= 0) {
+    const receipt = await appSubmissionApi.create(submissionRequest(record));
+    if (!validReceipt(receipt)) {
       throw new Error('未收到有效单号，请先核对我的数据提交。');
     }
     await deleteRecord(owner, localId);
     return true;
   } catch (error: any) {
     if (!started) throw error;
-    if (error instanceof RequestBusinessError && error.code === 400) record.awaitingReceipt = false;
+    if (!verifiedRetry && error instanceof RequestBusinessError && error.code === 400) record.awaitingReceipt = false;
     if (accountScope() === owner) {
       record.status = 'failed';
       record.error = errorText(error);
@@ -493,14 +630,25 @@ export async function syncOfflineRecords(localIds?: string[], onProgress?: Progr
   return result;
 }
 
+export class ProbeUnavailable extends Error {
+  constructor() { super('网络已连接，但监测服务暂时不可用'); }
+}
+
 export async function syncDeferred(owner: string, active: () => boolean) {
   const result = { success: 0, failed: 0 };
   const scheduled = (await scopedRecords(owner)).filter(r => r.syncOnReconnect && !r.awaitingReceipt);
   if (!scheduled.length || !active() || !await checkOnline()) return result;
   assertAccountScope(owner);
   // A Wi-Fi connection alone does not prove that the survey API is reachable.
-  const page = await appSubmissionApi.getMyPage({ pageNo: 1, pageSize: 1 }, true);
-  if (!Array.isArray(page?.list)) return result;
+  if (!active()) return result;
+  try {
+    const page = await appSubmissionApi.getMyPage({ pageNo: 1, pageSize: 1 }, true);
+    if (!Array.isArray(page?.list)) throw new ProbeUnavailable();
+  } catch (error) {
+    if (!active()) return result;
+    if (error instanceof RequestBusinessError && (error.code === 401 || error.code === 403)) throw error;
+    throw new ProbeUnavailable();
+  }
   for (const item of scheduled) {
     if (!active() || accountScope() !== owner) break;
     try {

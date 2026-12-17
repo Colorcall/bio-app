@@ -12,6 +12,10 @@ export function normalizeAnimalPayload(animal: string, value: any): any {
   const walk = (target: any) => {
     if (!target || typeof target !== 'object') return;
     for (const key of Object.keys(target)) {
+      if (key.startsWith('_recording_')) {
+        delete target[key];
+        continue;
+      }
       const value = target[key];
       if (value && typeof value === 'object') { walk(value); continue; }
       if (typeof value !== 'string') continue;

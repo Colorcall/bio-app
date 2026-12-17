@@ -11,3 +11,8 @@ export function formatFieldDate(value: unknown, dateOnly = false): string {
   }
   return raw.replace('T', ' ').slice(0, dateOnly ? 10 : 16);
 }
+
+export function formatFieldTime(value: number) {
+  const date = new Date(value);
+  return [date.getHours(), date.getMinutes(), date.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+}

@@ -12,31 +12,34 @@
         {{ work.trial ? '保存试采' : '存草稿' }}
       </button>
     </view>
+    <text v-if="work.missingMedia" class="detail missing">原附件已缺失。文字仍在，请重新拍摄或选择附件。</text>
     <text v-if="work.review" class="detail">请核对“我的数据提交”和同步中心，勿重复提交。</text>
     <text v-if="work.restored && hasPosition" class="detail">草稿中已有坐标，请在原采集点核对。</text>
     <view v-if="photo || location || reference" class="extras">
-      <input v-if="reference" class="reference" v-model="work.note.reference" :placeholder="reference" />
+      <FieldInput v-if="reference" class="reference" v-model="work.note.reference" :placeholder="reference" />
       <view class="tools">
         <button v-if="photo" :disabled="busy || !work.ready" class="act" @click="choose">
           {{ work.note.photo ? '重拍现场照片' : '拍照 / 传图' }}
         </button>
         <button v-if="location" :disabled="busy || !work.ready" class="act" @click="getFix">
-          {{ locating ? '取消定位' : '现场定位' }}
+          {{ locating ? '取消定位' : status || work.note.longitude ? '重新定位' : '现场定位' }}
         </button>
       </view>
       <image v-if="work.note.photo" class="photo" :src="work.note.photo" mode="aspectFit" @click="preview" />
       <text v-if="work.note.longitude" class="detail"
         >补充坐标 {{ work.note.longitude }}，{{ work.note.latitude
-        }}{{ work.note.accuracy ? ' · 约 ' + work.note.accuracy + ' 米' : '' }}</text
+        }}</text
       >
-      <text v-if="status" class="detail">{{ status }}</text>
+      <text v-if="work.note.longitude" class="detail">{{ positionNote(work.note, work.note.fixes?.supplement) }}</text>
+      <text v-if="status && status !== positionNote(work.note, work.note.fixes?.supplement)" class="detail">{{ status }}</text>
       <text class="detail">本栏为本机补充资料，不随正式表单上传。</text>
     </view>
   </view>
 </template>
 <script setup lang="ts">
+import FieldInput from '@/components/FieldInput.vue';
 import { useNetworkStatus } from '@/utils/reconnect';
-import { useFieldLocation } from '@/utils/field-location';
+import { positionNote, useFieldLocation } from '@/utils/field-location';
 import type { useSurveyDraft } from '@/utils/survey-draft';
 const props = defineProps<{
   work: ReturnType<typeof useSurveyDraft>['work'];
@@ -76,10 +79,12 @@ function getFix() {
     props.work.note.longitude = fix.longitude.toFixed(6);
     props.work.note.latitude = fix.latitude.toFixed(6);
     props.work.note.accuracy = fix.accuracy ? Math.ceil(fix.accuracy) : undefined;
-  });
+    props.work.note.fixes = { ...props.work.note.fixes, supplement: fix };
+  }, props.work.note);
 }
 </script>
 <style scoped>
+.detail.missing { color: #a4461b; font-weight: 600; }
 .field-safe {
   margin: 18rpx 0 24rpx;
   padding: 22rpx;

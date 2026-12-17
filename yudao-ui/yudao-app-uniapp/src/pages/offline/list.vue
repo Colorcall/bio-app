@@ -2,7 +2,12 @@
   <view class="offline-page">
     <view class="notice">
       <text class="heading">同步中心</text>
+      <text>{{ auth.tenantName || ('调查机构 #' + auth.tenantId) }} · {{ auth.userInfo?.nickname || auth.userInfo?.username }}</text>
       <text>当前账号有 {{ records.length }} 条记录等待同步或确认。草稿和下载资料保存在本机。只有本人确认的记录才会在联网后尝试一次，须打开应用。</text>
+      <view v-if="reconnectOwner === accountScope() && reconnectStatus && scheduled">
+        <text class="warning">{{ reconnectStatus }}</text>
+        <button size="mini" :disabled="busy" @click="wake">重新检查</button>
+      </view>
       <text v-if="hasLegacy" class="warning">本机保留了旧版暂存，缺少账号及机构信息，请联系管理员核对归属。</text>
     </view>
     <DraftShelf v-if="accountScope()" ref="shelf" :locked="busy" />
@@ -40,14 +45,14 @@
       <text v-if="progress?.localId === record.localId && progress.stage === 'submission'" class="saved-time">正在确认提交结果…</text>
       <text v-else-if="record.attachmentsTotal" class="saved-time">附件已上传 {{ progress?.localId === record.localId ? progress.uploaded : record.attachmentsUploaded }} / {{ record.attachmentsTotal }}</text>
       <text v-if="record.syncOnReconnect" class="saved-time">已确认联网后同步一次，可随时取消。</text>
-      <text v-if="record.awaitingReceipt" class="warning">上次提交结果待核对，请先查看“我的数据提交”。</text>
+      <text v-if="record.awaitingReceipt" class="warning">未收到确定回执，核验时只查询原记录。</text>
       <text v-if="record.error" class="warning">{{ record.error }}</text>
       <view class="actions">
         <button size="mini" :disabled="busy || !!editing" @click="expanded = expanded === record.localId ? '' : record.localId">{{ expanded === record.localId ? '收起' : '查看数据' }}</button>
         <button size="mini" :disabled="busy || !!editing || record.awaitingReceipt || record.syncOnReconnect" @click="edit(record)">修改</button>
         <button size="mini" class="danger" :disabled="busy || !!editing || record.awaitingReceipt || record.syncOnReconnect" @click="remove(record)">删除</button>
         <button v-if="!record.awaitingReceipt" size="mini" :disabled="busy || !!editing" @click="defer(record)">{{ record.syncOnReconnect ? '取消自动同步' : '联网后同步' }}</button>
-        <button v-if="!record.syncOnReconnect" size="mini" class="primary" :disabled="busy || !!editing" @click="sync(record)">{{ record.awaitingReceipt ? '核对后重试' : '同步审核' }}</button>
+        <button v-if="!record.syncOnReconnect" size="mini" class="primary" :disabled="busy || !!editing" @click="record.awaitingReceipt ? checkReceipt(record) : sync(record)">{{ record.awaitingReceipt ? '核验回执' : '同步审核' }}</button>
       </view>
       <view v-if="expanded === record.localId" class="record-fields">
         <template v-if="editing === record.localId">
@@ -59,16 +64,18 @@
           <template v-if="editing === record.localId">
             <switch v-if="field.kind === 'boolean'" :checked="field.value" @change="setBoolean(index, $event)" />
             <template v-else-if="field.kind === 'image'">
-              <image v-if="field.value" :src="field.value" mode="aspectFit" @error="failedImages[record.localId + ':' + index] = true" />
+              <image v-if="field.value" :src="previewUrl(record, field, index)" mode="aspectFit" @error="imageFailed(record, field, index)" />
               <text v-if="failedImages[record.localId + ':' + index]" class="warning">原临时照片可能已失效，请重新选择照片。</text>
               <button size="mini" :disabled="busy" @click="choosePhoto(index, record.localId)">选择／替换照片</button>
             </template>
+            <text v-else-if="field.kind === 'attachment' || field.kind === 'proof'">{{ field.kind === 'proof' ? field.value : '原录音已保留' }}</text>
             <textarea v-else v-model="draftFields[index].value" auto-height :maxlength="-1" :disabled="busy" />
           </template>
           <template v-else>
-            <image v-if="field.kind === 'image' && field.value" :src="field.value" mode="aspectFit" @error="failedImages[record.localId + ':' + index] = true" />
+            <image v-if="field.kind === 'image' && field.value" :src="previewUrl(record, field, index)" mode="aspectFit" @error="imageFailed(record, field, index)" />
             <text v-if="field.kind === 'image' && failedImages[record.localId + ':' + index]" class="warning">照片无法预览，可通过“修改”重新选择。文字记录仍保留。</text>
-            <text v-else-if="field.kind !== 'image'">{{ field.kind === 'attachment' && field.value ? '附件已记录' : displayValue(field.value) }}</text>
+            <button v-else-if="field.kind === 'attachment' && field.value" size="mini" @click="playAudio(record, field)">播放录音</button>
+            <text v-else-if="field.kind !== 'image'">{{ displayValue(field.value) }}</text>
             <text v-else-if="!field.value">未填写</text>
           </template>
         </view>
@@ -86,17 +93,20 @@
 <script setup lang="ts">
 import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue';
 import DraftShelf from '@/components/DraftShelf.vue';
-import { scheduleOnce } from '@/utils/offline';
+import { formatFieldDate } from '@/utils/field-date';
+import { reconnectOwner, reconnectStatus, wake } from '@/utils/reconnect';
+import { scheduleOnce, localPreview, verifyReceipt } from '@/utils/offline';
 const shelf = ref<InstanceType<typeof DraftShelf>>();
-import { onShow } from '@dcloudio/uni-app';
+import { onShow, onHide } from '@dcloudio/uni-app';
 import { getOfflineRecords, hasUnassignedOfflineRecords, updateOfflineRecord, removeOfflineRecord, syncOfflineRecords, checkOnline, type OfflineRecord, type SyncProgress } from '@/utils/offline';
 import { offlineFields, setOfflineField, type OfflineField } from '@/utils/offline-fields';
 import { useAuthStore } from '@/store/auth';
 import { accountScope, assertAccountScope, requireAccountScope } from '@/utils/account-scope';
-import { downloadReference, referenceGroups, readReference, type ReferenceKind } from '@/utils/offline-reference';
+import { downloadReference, referenceGroups, referenceCount, readReference, type ReferenceKind } from '@/utils/offline-reference';
 import { listSurveyDrafts } from '@/utils/survey-draft';
 import { listPlantDrafts, type PlantDraft } from '@/utils/plant-draft';
 const records = ref<OfflineRecord[]>([]), loading = ref(false), busy = ref(false), error = ref('');
+const scheduled = computed(() => records.value.some(item => item.syncOnReconnect));
 const eligible = computed(() => records.value.filter(r => !r.syncOnReconnect && !r.awaitingReceipt));
 const expanded = ref(''), editing = ref(''), draftTitle = ref(''), draftSubtitle = ref('');
 const draftFields = ref<OfflineField[]>([]), failedImages = ref<Record<string, boolean>>({});
@@ -108,8 +118,59 @@ const downloaded = ref<Partial<Record<ReferenceKind, string>>>({});
 const downloadErrors = ref<Partial<Record<ReferenceKind, string>>>({});
 const downloading = ref<ReferenceKind | ''>('');
 const displayValue = (value: any) => value === null || value === undefined || value === '' ? '未填写' : typeof value === 'boolean' ? (value ? '是' : '否') : String(value);
-const formatTime = (value: number) => new Date(value).toLocaleString();
-const confirm = (title: string, content: string) => new Promise<boolean>(resolve => uni.showModal({ title, content, success: result => resolve(!!result.confirm), fail: () => resolve(false) }));
+const formatTime = (value: number) => formatFieldDate(value);
+const confirm = (title: string, content: string) => new Promise<boolean>(resolve => uni.showModal({ title, content, confirmText: '确认', cancelText: '取消', success: result => resolve(!!result.confirm), fail: () => resolve(false) }));
+const remoteFallback = ref<Record<string, boolean>>({});
+function previewUrl(record: OfflineRecord, field: OfflineField, index: number) {
+  return remoteFallback.value[record.localId + ':' + index] ? field.value : localPreview(record, field.value);
+}
+function imageFailed(record: OfflineRecord, field: OfflineField, index: number) {
+  const key = record.localId + ':' + index;
+  if (previewUrl(record, field, index) !== field.value) remoteFallback.value[key] = true;
+  else failedImages.value[key] = true;
+}
+let player: ReturnType<typeof uni.createInnerAudioContext> | undefined;
+function stopAudio() {
+  player?.destroy();
+  player = undefined;
+}
+function playAudio(record: OfflineRecord, field: OfflineField, remote = false) {
+  stopAudio();
+  const value = remote ? field.value : localPreview(record, field.value);
+  if (!value || record.owner !== accountScope()) return;
+  const audio = player = uni.createInnerAudioContext();
+  audio.src = value;
+  audio.onEnded(stopAudio);
+  audio.onError(() => {
+    if (audio !== player) return;
+    stopAudio();
+    if (value !== field.value) playAudio(record, field, true);
+    else uni.showToast({ title: '录音暂时无法播放，原记录已保留', icon: 'none' });
+  });
+  audio.play();
+}
+onHide(stopAudio);
+onBeforeUnmount(stopAudio);
+async function checkReceipt(record: OfflineRecord) {
+  if (busy.value || editing.value) return;
+  busy.value = true;
+  try {
+    if (!await checkOnline()) throw new Error('请连接网络后再核验回执。');
+    const result = await verifyReceipt(record, () => confirm('未查到回执，重试送审？',
+      '将用原编号、原内容重试发送「' + record.title + '」。取消后仍在本机保留，稍后可再次核验。'));
+    if (accountScope() !== record.owner) return;
+    await load();
+    if (result.status === 'missing') return;
+    uni.showModal({ title: result.status === 'received' ? '已核验回执' : '重试已送达',
+      content: (result.status === 'received' ? '服务器已收到原记录，回执 ID ' + result.receipt + '。未重复提交。' : '') +
+        '可到“我的数据提交”查看审核状态。', showCancel: false });
+  } catch (e: any) {
+    if (record.owner !== accountScope()) return;
+    await load();
+    uni.showModal({ title: '回执待核对', showCancel: false,
+      content: (e.message || '暂时无法核验，请稍后重试。') + '\n记录已保留，请勿重复新建。' });
+  } finally { busy.value = false; }
+}
 async function load() {
   const owner = accountScope();
   if (!owner) return;
@@ -120,10 +181,11 @@ async function load() {
     plantDrafts.value = listPlantDrafts();
     for (const { key } of referenceGroups) {
       const saved = readReference(key);
-      downloaded.value[key] = saved ? `更新于 ${formatTime(saved.savedAt)}` : undefined;
+      downloaded.value[key] = saved ? `${referenceCount(saved.data)} · ${formatTime(saved.savedAt)}` : undefined;
     }
     const [queue, legacy] = await Promise.all([getOfflineRecords(), hasUnassignedOfflineRecords()]);
     if (owner !== accountScope()) return;
+    if (!editing.value) { remoteFallback.value = {}; failedImages.value = {}; }
     records.value = queue;
     hasLegacy.value = legacy;
   }
@@ -141,7 +203,7 @@ async function download(kind?: ReferenceKind) {
       downloadErrors.value[key] = '';
       try {
         const saved = await downloadReference(key, owner);
-        downloaded.value[key] = `更新于 ${formatTime(saved.savedAt)}`;
+        downloaded.value[key] = `${referenceCount(saved.data)} · ${formatTime(saved.savedAt)}`;
       } catch (e: any) {
         assertAccountScope(owner);
         downloadErrors.value[key] = e?.message || '下载失败，可稍后重试';
@@ -167,6 +229,8 @@ function edit(record: OfflineRecord) {
 }
 function choosePhoto(index: number, localId: string) {
   uni.chooseImage({ count: 1, sizeType: ['compressed'], success: result => {
+    if (editing.value !== localId || !draftFields.value[index] || !result.tempFilePaths[0]) return;
+    remoteFallback.value[localId + ':' + index] = false;
     draftFields.value[index].value = result.tempFilePaths[0];
     failedImages.value[localId + ':' + index] = false;
   } });
@@ -205,7 +269,7 @@ async function defer(record: OfflineRecord) {
       '将以当前账号提交「' + record.title + ' · ' + record.subtitle + '」。网络可用且应用在前台时会尝试一次，成功后从待同步列表移除。')) return;
     await scheduleOnce(record, enable);
     await load();
-    if (enable) uni.$emit('field:reconnect');
+    uni.$emit('field:reconnect');
   } catch (e: any) { uni.showToast({ title: e.message || '请刷新后重试', icon: 'none' }); }
   finally { busy.value = false; }
 }
@@ -222,9 +286,8 @@ async function sync(record?: OfflineRecord) {
     const selected = record ? [record] : [...eligible.value];
     if (!selected.length || selected.some(item => item.owner !== owner)) return;
     if (!await checkOnline()) throw new Error('当前无网络，可逐条选择联网后同步');
-    const title = record?.awaitingReceipt ? '确认上次未送达？' : '确认提交审核？';
-    const action = record?.awaitingReceipt ? '请先核对我的数据提交。仅在确认未收到时沿用原编号重试。' : '';
-    if (!await confirm(title, action + '将以当前账号“' + (auth.userInfo?.username || '已登录账号') +
+    if (record?.awaitingReceipt) return;
+    if (!await confirm('确认提交审核？', '将以当前账号“' + (auth.userInfo?.username || '已登录账号') +
         '”提交 ' + selected.length + ' 条记录，成功后从待同步列表移除。')) return;
     assertAccountScope(owner);
     const result = await syncOfflineRecords(selected.map(item => item.localId), update => {
@@ -240,6 +303,8 @@ onShow(load);
 onMounted(() => uni.$on('field:synced', load));
 onBeforeUnmount(() => uni.$off('field:synced', load));
 watch(accountScope, () => {
+  stopAudio();
+  remoteFallback.value = {};
   records.value = []; drafts.value = []; plantDrafts.value = [];
   downloaded.value = {}; downloadErrors.value = {}; hasLegacy.value = false;
   expanded.value = ''; editing.value = ''; draftTitle.value = ''; draftSubtitle.value = '';

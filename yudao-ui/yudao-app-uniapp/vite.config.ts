@@ -1,9 +1,32 @@
 import { defineConfig } from 'vite';
 import uni from '@dcloudio/vite-plugin-uni';
 import { resolve } from 'path';
+import { readFileSync } from 'node:fs';
 
+// The App service has no DOM. Ship the pinned library as local view assets
+// (including its licence) instead of evaluating it during app bootstrap.
+function appMapFiles(): import('vite').Plugin {
+  return {
+    name: 'app-map-files',
+    apply: 'build',
+    generateBundle() {
+      if (!['app', 'app-android', 'app-ios', 'app-plus'].includes(process.env.UNI_PLATFORM || '')) return;
+      const root = resolve(__dirname, 'node_modules/leaflet');
+      for (const file of ['leaflet.js', 'leaflet.css', 'images/layers.png', 'images/layers-2x.png',
+        'images/marker-icon.png', 'images/marker-icon-2x.png', 'images/marker-shadow.png', 'LICENSE']) {
+        this.emitFile({
+          type: 'asset', fileName: 'static/leaflet/' + file,
+          source: readFileSync(resolve(root, file === 'LICENSE' ? file : 'dist/' + file))
+        });
+      }
+    }
+  };
+}
+
+const manifest = JSON.parse(readFileSync(resolve(__dirname, 'src/manifest.json'), 'utf8'));
 export default defineConfig({
-  plugins: [uni()],
+  define: { __FIELD_VERSION__: JSON.stringify(manifest.versionName) },
+  plugins: [uni(), appMapFiles()],
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),

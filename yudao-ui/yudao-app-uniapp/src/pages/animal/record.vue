@@ -10,7 +10,7 @@
 
     <scroll-view scroll-y class="form-scroll">
       <view class="form-wrapper">
-        <FieldStatus :work="work" :busy="savingDraft || submitting || fetchingLocation"
+        <FieldStatus :work="work" :busy="!!rowBeingRecorded || savingDraft || submitting || fetchingLocation"
           :location="animalClass === 'nest' && method === 'observation'" :has-position="!!gpsDisplay"
           :reference="animalClass === 'nest' && method === 'observation' ? '鸟巢现场编号，登录后关联' : animalClass === 'epidemic' ? '巡护站点现场编号' : ''" @save="saveDraft" />
         
@@ -27,12 +27,12 @@
             <button v-if="!work.trial && (field.key === 'species' || field.key === 'speciesName')" size="mini" class="catalog-pick" @click="speciesTarget = formData.base">从动物名录选择</button>
             <!-- 文本/数字输入 -->
             <view class="input-wrap" v-if="field.type === 'input' || field.type === 'number'">
-              <input :type="field.type === 'number' ? 'digit' : 'text'" v-model="formData.base[field.key]" :placeholder="field.placeholder || '请输入'" />
+              <FieldInput :type="field.type === 'number' ? 'digit' : 'text'" v-model="formData.base[field.key]" :placeholder="field.placeholder || '请输入'" />
             </view>
             
             <!-- 文本域 -->
             <view class="input-wrap textarea-wrap" v-if="field.type === 'textarea'">
-              <textarea v-model="formData.base[field.key]" :placeholder="field.placeholder || '请输入'" />
+              <FieldInput multiline v-model="formData.base[field.key]" :placeholder="field.placeholder || '请输入'" />
             </view>
 
             <!-- 日期时间 -->
@@ -47,7 +47,7 @@
                 <view class="picker-value">{{ selectedOptionLabel(field, formData.base[field.key]) || `请选择${field.label}` }}</view>
               </picker>
             </view>
-            <text v-if="field.source && lookupDate" class="offline-entry">离线档案 · {{ new Date(lookupDate).toLocaleDateString() }}</text>
+            <text v-if="field.source && lookupDate" class="offline-entry">离线档案 · {{ formatFieldDate(lookupDate) }}</text>
 
             <view class="radio-group" v-if="field.type === 'radio'">
               <view
@@ -67,9 +67,10 @@
                 <input :value="gpsDisplay?.lng?.toFixed(6) || ''" placeholder="经度" class="gps-input" disabled />
                 <input :value="gpsDisplay?.lat?.toFixed(6) || ''" placeholder="纬度" class="gps-input" disabled />
               </view>
-              <button class="gps-btn" @click="fetchGps">{{ fetchingLocation ? '取消' : '定位' }}</button>
+              <button class="gps-btn" @click="fetchGps">{{ fetchingLocation ? '取消' : gpsStatus || gpsDisplay ? '重定位' : '定位' }}</button>
             </view>
-            <view v-if="field.type === 'location' && ['mammal','amphibian','reptile'].includes(animalClass)" class="gps-target"><text :class="{ active: !gpsEnd }" @click="gpsEnd = false">填入起点</text><text :class="{ active: gpsEnd }" @click="gpsEnd = true">填入终点</text></view>
+            <text v-if="field.type === 'location' && gpsInfo" class="location-info">{{ gpsInfo }}</text>
+            <view v-if="field.type === 'location' && ['mammal','amphibian','reptile'].includes(animalClass)" class="gps-target"><text :class="{ active: !gpsEnd }" @click="!fetchingLocation && (gpsEnd = false)">填入起点</text><text :class="{ active: gpsEnd }" @click="!fetchingLocation && (gpsEnd = true)">填入终点</text></view>
             
             <!-- 附件图片 -->
             <view class="image-uploader" v-if="field.type === 'image'">
@@ -102,12 +103,14 @@
               </view>
               
               <button v-if="!work.trial && subTableConfig.fields.some(field => field.key === 'animalId')" size="mini" class="catalog-pick" @click="speciesTarget = row">从动物名录选择</button>
-              <text v-if="row.animalId" class="catalog-link" @click="row.animalId = ''">解除名录关联</text>
+              <text v-if="linkedSpecies(row)" class="catalog-link" @click="row.animalId = ''">解除名录关联</text>
               <view class="form-item sub-form-item" v-for="field in subTableConfig.fields" :key="field.key">
                 <text class="form-label sub-label">{{ field.label }} <text v-if="field.required" class="required">*</text></text>
                 
                 <view class="input-wrap sub-input-wrap" v-if="field.type === 'input' || field.type === 'number'">
-                  <input :type="field.type === 'number' ? 'digit' : 'text'" v-model="row[field.key]" :disabled="!!row.animalId && speciesIdentityFields.includes(field.key)" :placeholder="field.placeholder || '请输入'" />
+                  <FieldInput :type="field.type === 'number' ? 'digit' : 'text'" :model-value="row[field.key]"
+                    @update:model-value="setSubInput(row, field.key, $event)"
+                    :disabled="linkedSpecies(row) && speciesIdentityFields.includes(field.key)" :placeholder="field.placeholder || '请输入'" />
                 </view>
 
                 <view class="input-wrap sub-input-wrap" v-if="field.type === 'select'">
@@ -143,11 +146,11 @@
 
                 <!-- 音频录制 -->
                 <view class="audio-uploader" v-if="field.type === 'audio'">
-                  <view class="upload-btn sub-upload-btn" @click="toggleRecordSub(row, field.key)" :class="{'recording': row['_recording_' + field.key]}">
-                    <text class="upload-icon">{{ row['_recording_' + field.key] ? '⏹' : '🎤' }}</text>
-                    <text class="upload-txt">{{ row['_recording_' + field.key] ? '停止' : '录音' }}</text>
+                  <view class="upload-btn sub-upload-btn" @click="toggleRecordSub(row, field.key)" :class="{'recording': rowBeingRecorded === row}">
+                    <text class="upload-icon">{{ rowBeingRecorded === row ? '⏹' : '🎤' }}</text>
+                    <text class="upload-txt">{{ recordLabel(row) }}</text>
                   </view>
-                  <view class="audio-preview" v-if="row[field.key] && !row['_recording_' + field.key]">
+                  <view class="audio-preview" v-if="row[field.key] && rowBeingRecorded !== row">
                     <view class="audio-play-btn" @click="playAudio(row[field.key])">
                       <text class="play-icon">▶️</text>
                       <text>播放录音</text>
@@ -166,11 +169,11 @@
         </view>
 
         <view class="draft-actions">
-          <button v-if="!work.trial" size="mini" :disabled="submitting || completed || savingDraft" @click="saveDraft">保存草稿</button>
-          <button v-if="!work.trial && !isEdit" size="mini" :disabled="submitting || completed || savingDraft || fetchingLocation" @click="handleSubmit(true)">仅保存到手机</button>
-          <button v-if="draftAvailable" size="mini" :disabled="submitting || savingDraft" @click="restoreDraft">继续填写</button>
+          <button v-if="!work.trial" size="mini" :disabled="!!rowBeingRecorded || submitting || completed || savingDraft" @click="saveDraft">保存草稿</button>
+          <button v-if="!work.trial && !isEdit" size="mini" :disabled="!!rowBeingRecorded || submitting || completed || savingDraft || fetchingLocation" @click="handleSubmit(true)">仅保存到手机</button>
+          <button v-if="draftAvailable" size="mini" :disabled="!!rowBeingRecorded || submitting || savingDraft" @click="restoreDraft">继续填写</button>
         </view>
-        <button class="btn-submit" :loading="submitting" :disabled="submitting || completed || savingDraft" @click="handleSubmit(false)">{{ work.trial ? '保存离线试采' : isEdit ? '保存修改' : '提交审核' }}</button>
+        <button class="btn-submit" :loading="submitting" :disabled="!!rowBeingRecorded || submitting || completed || savingDraft" @click="handleSubmit(false)">{{ work.trial ? '保存离线试采' : isEdit ? '保存修改' : '提交审核' }}</button>
         <text v-if="!work.trial" class="offline-entry" @click="openOfflineRecords">前往同步中心，核对已保存的记录 ›</text>
       </view>
     </scroll-view>
@@ -179,8 +182,10 @@
 </template>
 
 <script lang="ts">
+import { formatFieldDate } from '@/utils/field-date';
+import FieldInput from '@/components/FieldInput.vue';
 import FieldStatus from '@/components/FieldStatus.vue';
-import { useFieldLocation } from '@/utils/field-location';
+import { positionNote, reviewPosition, useFieldLocation } from '@/utils/field-location';
 
 import { defineComponent, ref, reactive, computed } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
@@ -195,6 +200,7 @@ import { epidemicMonitorApi } from '@/api/animal/epidemic-monitor';
 import { checkOnline, notifyReviewSaved, saveForReview, uploadLocalFilesInPayload } from '@/utils/offline';
 import { accountScope, assertAccountScope } from '@/utils/account-scope';
 import { fileApi } from '@/api/infra/file';
+import { useSurveyAudio } from '@/utils/survey-audio';
 import { useSurveyDraft } from '@/utils/survey-draft';
 import { referenceForSurvey, type SpeciesOption } from '@/utils/offline-reference';
 import SurveySpeciesPicker from '@/components/SurveySpeciesPicker.vue';
@@ -203,11 +209,11 @@ import { normalizeAnimalPayload } from '@/utils/animal-payload';
 
 export default defineComponent({
   name: 'AnimalRecordForm',
-  components: { SurveySpeciesPicker, FieldStatus },
+  components: { FieldInput, SurveySpeciesPicker, FieldStatus },
   setup() {
     const animalClass = ref('');
     const gpsEnd = ref(false);
-    const { locating: fetchingLocation, locate } = useFieldLocation();
+    const { locating: fetchingLocation, status: gpsStatus, locate } = useFieldLocation();
     const gpsDisplay = computed(() => {
       const points = surveyPositions(animalClass.value, formData.base);
       if (['mammal','amphibian','reptile'].includes(animalClass.value)) return points.find(point => point.label.includes(gpsEnd.value ? '终点' : '起点'));
@@ -256,32 +262,6 @@ export default defineComponent({
     const baseFields = ref<FormField[]>([]);
     const subTableConfig = ref<{title: string, fields: FormField[]} | null>(null);
 
-    // 录音相关
-    let recorderManager: any = null;
-    let innerAudioContext: any = null;
-    const currentRecordingTarget = ref<{row: any, key: string} | null>(null);
-
-    // H5 本身不提供录音管理器，避免页面初始化时重复输出“不支持”错误。
-    // #ifndef H5
-    try {
-      if (typeof uni.getRecorderManager === 'function') {
-        recorderManager = uni.getRecorderManager();
-        recorderManager.onStop((res: any) => {
-          if (currentRecordingTarget.value) {
-            currentRecordingTarget.value.row[currentRecordingTarget.value.key] = res.tempFilePath;
-            currentRecordingTarget.value.row['_recording_' + currentRecordingTarget.value.key] = false;
-            currentRecordingTarget.value = null;
-          }
-        });
-      }
-      if (typeof uni.createInnerAudioContext === 'function') {
-        innerAudioContext = uni.createInnerAudioContext();
-      }
-    } catch (e) {
-      console.warn('音频API初始化失败或环境不支持', e);
-    }
-    // #endif
-
     // 核心表单数据结构 (支持主子表关联)
     const formData = reactive({
       base: {} as Record<string, any>,
@@ -292,9 +272,18 @@ export default defineComponent({
     const lookupDate = ref(0);
     const speciesIdentityFields = ['animalId', 'speciesName', 'scientificName', 'latinName',
       'chineseName', 'speciesCn', 'speciesSci', 'familyName', 'orderName', 'protectionLevel'];
+    // Manual entry of the first digit must not turn the control read-only.
+    const manualIds = reactive(new WeakSet<Record<string, any>>());
+    const linkedSpecies = (row: Record<string, any>): boolean =>
+      !!owner && !!row.animalId && !manualIds.has(row);
+    const setSubInput = (row: Record<string, any>, key: string, value: string) => {
+      if (key === 'animalId') manualIds.add(row);
+      row[key] = value;
+    };
     const selectSpecies = (item: SpeciesOption) => {
       const target = speciesTarget.value;
       if (!target) return;
+      manualIds.delete(target);
       const fields = target === formData.base ? baseFields.value : subTableConfig.value?.fields || [];
       const pickable = {
         animalId: String(item.id), chineseName: item.chineseName, speciesCn: item.chineseName,
@@ -310,12 +299,15 @@ export default defineComponent({
       }
       speciesTarget.value = null;
     };
+    const audio = useSurveyAudio(row => draft.work.ready && !submitting.value && !completed.value &&
+      formData.subTables.includes(row) && (draft.work.trial || owner === accountScope()));
     const draft = useSurveyDraft(owner,
       () => `animal:${animalClass.value}:${method.value}:${recordId.value || 'new'}`,
       () => `/pages/animal/record?animalClass=${encodeURIComponent(animalClass.value)}&method=${encodeURIComponent(method.value)}${recordId.value ? '&id=' + recordId.value : ''}`,
       () => `${pageTitle.value} · ${methodName.value}`,
       () => ({ base: formData.base, subTables: formData.subTables }),
-      data => { formData.base = data.base; formData.subTables = data.subTables; });
+      data => { formData.base = data.base; formData.subTables = data.subTables; },
+      undefined, audio.interceptBack);
 
     onLoad(async (options: any) => {
       if (options.animalClass) animalClass.value = options.animalClass;
@@ -484,6 +476,10 @@ export default defineComponent({
     };
 
     const removeSubRow = (index: number) => {
+      if (audio.rowBeingRecorded.value === formData.subTables[index]) {
+        uni.showToast({ title: '请先停止录音', icon: 'none' });
+        return;
+      }
       uni.showModal({
         title: '提示',
         content: '确定删除这条记录吗？',
@@ -495,9 +491,16 @@ export default defineComponent({
       });
     };
 
+    const gpsSlot = computed(() => ['mammal','amphibian','reptile'].includes(animalClass.value)
+      ? (gpsEnd.value ? 'end' : 'start') : 'point');
+    const gpsInfo = computed(() => positionNote(gpsDisplay.value, draft.work.note.fixes?.[gpsSlot.value]));
     const fetchGps = () => {
-      const end = gpsEnd.value;
-      locate(fix => applyAnimalPosition(formData.base, animalClass.value, fix.longitude, fix.latitude, end));
+      const end = gpsEnd.value, key = gpsSlot.value, version = draft.work.generation;
+      locate(fix => {
+        if (version !== draft.work.generation || !draft.work.ready) return;
+        applyAnimalPosition(formData.base, animalClass.value, fix.longitude, fix.latitude, end);
+        draft.work.note.fixes = { ...draft.work.note.fixes, [key]: fix };
+      }, gpsDisplay.value);
     };
 
     const chooseImage = () => {
@@ -518,36 +521,6 @@ export default defineComponent({
           row[key] = res.tempFilePaths[0];
         }
       });
-    };
-
-    const toggleRecordSub = (row: any, key: string) => {
-      if (!recorderManager) {
-        uni.showToast({ title: '当前环境不支持录音功能', icon: 'none' });
-        return;
-      }
-      const isRecordingKey = '_recording_' + key;
-      if (row[isRecordingKey]) {
-        recorderManager.stop();
-        uni.hideToast();
-      } else {
-        if (currentRecordingTarget.value) {
-          uni.showToast({ title: '请先停止当前录音', icon: 'none' });
-          return;
-        }
-        currentRecordingTarget.value = { row, key };
-        row[isRecordingKey] = true;
-        recorderManager.start({ format: 'mp3' });
-        uni.showToast({ title: '录音中...', icon: 'none', duration: 60000 });
-      }
-    };
-
-    const playAudio = (path: string) => {
-      if (!innerAudioContext) {
-        uni.showToast({ title: '当前环境不支持音频播放', icon: 'none' });
-        return;
-      }
-      innerAudioContext.src = path;
-      innerAudioContext.play();
     };
 
     // 移动端 method 参数 → 后端 observationMethod 中文值映射
@@ -648,7 +621,7 @@ export default defineComponent({
     };
 
     const handleSubmit = async (local = false) => {
-      if (submitting.value || completed.value || draft.saving.value || fetchingLocation.value) return;
+      if (audio.rowBeingRecorded.value || submitting.value || completed.value || draft.saving.value || fetchingLocation.value) return;
       if (draft.work.trial) return draft.save();
       const requiredFields = baseFields.value.filter(field => field.required);
       if (requiredFields.some(field => !formData.base[field.key] && formData.base[field.key] !== 0)) {
@@ -671,10 +644,10 @@ export default defineComponent({
         } else {
           const location = payload.locationName || payload.surveyLocation || payload.siteName || payload.waterBody
             || payload.location || payload.patrolRoute || '未知地点';
-          const time = payload.eventDate || payload.surveyDate || payload.monitorDate || new Date().toLocaleDateString();
+          const time = payload.eventDate || payload.surveyDate || payload.monitorDate || formatFieldDate(Date.now(), true);
           const status = await saveForReview({
             module: 'animal', apiType: offlineApiType(),
-            title: `${pageTitle.value} · ${methodName.value}`, subtitle: `${location} | ${time}`, payload
+            title: `${pageTitle.value} · ${methodName.value}`, subtitle: `${location} | ${time}`, payload: reviewPosition(payload, animalClass.value, draft.work.note.fixes)
           }, owner, draft.clientRecordId.value, local, draft.files);
           if (status !== 'submitted') {
             if (await draft.finish() === false) return;
@@ -695,20 +668,21 @@ export default defineComponent({
 
     return { 
       animalClass, method, pageTitle, bgImage, methodName, isEdit,
-      speciesTarget, speciesIdentityFields, selectSpecies, lookupDate,
+      speciesTarget, speciesIdentityFields, selectSpecies, linkedSpecies, setSubInput, lookupDate,
       work: draft.work, draftAvailable: draft.available, savingDraft: draft.saving, saveDraft: draft.save, restoreDraft: draft.restore,
-      submitting, completed, openOfflineRecords, gpsEnd, gpsDisplay, fetchingLocation,
+      submitting, completed, openOfflineRecords, formatFieldDate, gpsEnd, gpsDisplay, gpsInfo, gpsStatus, fetchingLocation,
       baseFields, subTableConfig, formData, 
       addSubRow, removeSubRow, setBasePickerValue, setBaseSelectValue,
       optionLabel, optionValue, optionLabels, selectedOptionLabel,
       setSubSelectValue, setSubPickerValue,
-      fetchGps, chooseImage, chooseImageSub, toggleRecordSub, playAudio, handleSubmit
+      fetchGps, chooseImage, chooseImageSub, ...audio, handleSubmit
     };
   }
 });
 </script>
 
 <style scoped>
+.location-info {display:block;padding:12rpx 0;color:#526b60;font-size:24rpx;line-height:1.5;}
 .catalog-pick { margin: 10rpx 0; color: #286142; }
 .catalog-link { padding: 12rpx; color: #686048; font-size: 23rpx; }
 .draft-actions { display: flex; justify-content: flex-end; gap: 12rpx; margin: 18rpx 0; }
