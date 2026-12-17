@@ -123,6 +123,12 @@ const mimes = {
     try {
       await page.goto(base);
       await by('离线试采 · 动物 / 植物 / 环境').waitFor();
+      const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/manifest.json'), 'utf8'));
+      const info = await l('.build-info').first().innerText();
+      assert(info.includes('H5') && info.includes('v' + manifest.versionName) && info.includes('构建 ' + manifest.versionCode), info);
+      assert(/提交 [0-9a-f]{7}|源码快照/.test(info), info);
+      if (process.env.BIO_APP_COMMIT) assert(info.includes(process.env.BIO_APP_COMMIT.toLowerCase().slice(0, 7)), info);
+      console.log('PASS H5 login build label', info);
       await screen('login');
       await tap('离线试采 · 动物 / 植物 / 环境');
       await l('.survey .entry').first().waitFor();
