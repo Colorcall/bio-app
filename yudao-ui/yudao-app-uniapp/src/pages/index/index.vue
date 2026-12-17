@@ -195,10 +195,8 @@ export default defineComponent({
 
     const userInfo = computed(() => authStore.userInfo);
 
-    const selectedTenantName = computed(() => {
-      const activeTenant = authStore.tenants.find(t => String(t.id) === String(authStore.tenantId));
-      return activeTenant ? activeTenant.name : '当前调查机构';
-    });
+    const selectedTenantName = computed(() => authStore.tenantName ||
+      (authStore.tenantId ? '调查机构 #' + authStore.tenantId : '当前调查机构'));
 
     onMounted(() => {
       uni.$on('field:synced', refreshOffline);
@@ -264,6 +262,8 @@ export default defineComponent({
       uni.showModal({
         title: '退出登录',
         content: '确定退出当前的一线调查员账户吗？',
+        confirmText: '退出',
+        cancelText: '取消',
         success: (res) => {
           if (res.confirm) {
             authStore.clearAuth();
@@ -912,7 +912,9 @@ export default defineComponent({
 /* 3. 【个人中心】 栏目样式 */
 /* ========================================== */
 .profile-page {
-  padding-bottom: 60rpx;
+  /* 给固定底部导航和安全区留出空间，确保退出按钮能滚到可见区域。 */
+  padding-bottom: calc(110rpx + 32px);
+  padding-bottom: calc(110rpx + 32px + env(safe-area-inset-bottom));
 }
 
 .profile-banner {

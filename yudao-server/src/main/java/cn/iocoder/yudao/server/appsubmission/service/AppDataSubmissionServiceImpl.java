@@ -124,6 +124,9 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
             throw new ServiceException(UNSUPPORTED_MODULE);
         }
         String clientRecordId = reqVO.getClientRecordId();
+        if (clientRecordId != null && (submitterId == null || clientRecordId.trim().isEmpty())) {
+            throw new ServiceException(INVALID_PAYLOAD);
+        }
         Long tenantId = clientRecordId == null ? null : TenantContextHolder.getRequiredTenantId();
         String requestHash = clientRecordId == null ? null : requestHash(reqVO, moduleType);
         if (clientRecordId != null) {
@@ -155,6 +158,26 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
         return data.getId();
     }
 
+    /**
+     * The original request hash stays unchanged when a reviewer amends the payload.
+     * Query by the authenticated tenant and user, and never create a submission here.
+     */
+    @Override
+    public Long receipt(AppDataSubmissionCreateReqVO reqVO, Long submitterId) {
+        String clientRecordId = reqVO.getClientRecordId();
+        if (submitterId == null || clientRecordId == null || clientRecordId.trim().isEmpty()) {
+            throw new ServiceException(INVALID_PAYLOAD);
+        }
+        String moduleType = reqVO.getModuleType().trim().toUpperCase();
+        if (!SUPPORTED_MODULES.contains(moduleType)) {
+            throw new ServiceException(UNSUPPORTED_MODULE);
+        }
+        AppDataSubmissionDO existing = mapper.selectByClientRecordId(
+                TenantContextHolder.getRequiredTenantId(), submitterId, clientRecordId);
+        if (existing == null) return 0L;
+        return verifyRetry(existing, requestHash(reqVO, moduleType));
+    }
+
     private String requestHash(AppDataSubmissionCreateReqVO reqVO, String moduleType) {
         try {
             return DigestUtil.sha256Hex(REQUEST_JSON.writeValueAsString(Arrays.asList(
@@ -165,7 +188,7 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
     }
 
     private Long verifyRetry(AppDataSubmissionDO existing, String requestHash) {
-        if (existing.getClientRequestHash() != null && !existing.getClientRequestHash().equals(requestHash)) {
+        if (existing.getId() == null || existing.getId() <= 0 || !requestHash.equals(existing.getClientRequestHash())) {
             throw new ServiceException(SUBMISSION_ID_CONFLICT);
         }
         return existing.getId();

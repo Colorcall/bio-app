@@ -10,7 +10,7 @@
         <view class="left"
           ><text class="name"
             >{{ item.label }}{{ item.hint && !item.label.includes(item.hint) ? ' · ' + item.hint : '' }}</text
-          ><text class="muted">{{ format(item.updated) }}{{ item.hasPhoto ? ' · 有照片' : '' }}</text></view
+          ><text class="muted">{{ format(item.updated) }}{{ item.missingMedia ? ' · 附件缺失，请核对' : item.hasPhoto ? ' · 有照片' : '' }}</text></view
         >
         <button class="small" :disabled="locked || busy" @click="receive(item)">导入草稿</button>
       </view>
@@ -24,7 +24,7 @@
         >
         <text v-if="item.awaitingReceipt" class="problem">曾发起提交，请先核对「我的提交」和待同步记录。</text>
         <text class="muted"
-          >{{ format(item.updated) }}{{ item.hasPhoto ? ' · 含照片' : ''
+          >{{ format(item.updated) }}{{ item.missingMedia ? ' · 附件缺失，请核对' : item.hasPhoto ? ' · 含照片' : ''
           }}{{ item.origin === 'trial' ? ' · 试采导入' : '' }}</text
         >
         <view class="actions">
@@ -37,7 +37,7 @@
         </view>
         <view v-if="opened?.id === item.id" class="attachment">
           <image
-            v-if="opened.note.photo"
+            v-if="opened.note.photo && !opened.missingMedia"
             :src="opened.note.photo"
             mode="aspectFit"
             class="photo"
@@ -46,7 +46,7 @@
           <text v-if="opened.note.reference" class="muted">{{ opened.note.reference }}</text>
           <text v-if="opened.note.latitude" class="muted"
             >经度 {{ opened.note.longitude }}　纬度 {{ opened.note.latitude
-            }}{{ opened.note.accuracy ? ' · 约 ' + opened.note.accuracy + ' 米' : '' }}</text
+            }} · {{ positionNote(opened.note, opened.note.fixes?.supplement) }}</text
           >
         </view>
       </view>
@@ -54,6 +54,8 @@
   </view>
 </template>
 <script setup lang="ts">
+import { formatFieldDate } from '@/utils/field-date';
+import { positionNote } from '@/utils/field-location';
 import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue';
 import {
   DRAFT_EVENT,
@@ -76,7 +78,7 @@ const entries = ref<DraftInfo[]>([]),
   busy = ref(false),
   warning = ref(''),
   opened = ref<Draft | null>(null);
-const format = (t: number) => new Date(t).toLocaleString();
+const format = (t: number) => formatFieldDate(t);
 const blocks = computed(() =>
   [
     {
@@ -98,7 +100,7 @@ const blocks = computed(() =>
 );
 function confirm(title: string, content: string) {
   return new Promise<boolean>((resolve) =>
-    uni.showModal({ title, content, success: (r) => resolve(!!r.confirm), fail: () => resolve(false) })
+    uni.showModal({ title, content, confirmText: '确认', cancelText: '取消', success: (r) => resolve(!!r.confirm), fail: () => resolve(false) })
   );
 }
 const preview = (url: string) => uni.previewImage({ urls: [url] });
@@ -149,15 +151,14 @@ async function receive(item: DraftInfo) {
   busy.value = true;
   try {
     const scope = owner();
-    const tenant = auth.tenants.find((t) => String(t.id) === String(auth.tenantId));
     const who =
-      (tenant?.name || '机构 ' + auth.tenantId) +
+      (auth.tenantName || '机构 ' + auth.tenantId) +
       ' / ' +
       (auth.userInfo?.username || auth.userInfo?.nickname || auth.userInfo?.id);
     if (
       !(await confirm(
         '确认导入本机试采？',
-        '将「' + item.label + '」和照片移至 ' + who + ' 的草稿。核对资料后再决定是否提交。'
+        '将「' + item.label + '」及所附资料移至 ' + who + ' 的草稿。核对资料后再决定是否提交。'
       ))
     )
       return;
