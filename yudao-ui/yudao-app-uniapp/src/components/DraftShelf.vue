@@ -255,6 +255,15 @@ defineExpose({ refresh });
 }
 .left {
   flex: 1;
+  min-width: 0;
+}
+.line .small {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.name,
+.muted {
+  word-break: break-all;
 }
 .name {
   font-size: 27rpx;
