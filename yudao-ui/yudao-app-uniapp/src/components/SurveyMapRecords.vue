@@ -31,46 +31,50 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import L from 'leaflet';
+import type { SurveyDrawing } from '@/utils/map-view';
 import { formatFieldDate } from '@/utils/field-date';
 import { surveyPositions } from '@/utils/survey-location';
 import { surveyKinds, surveyConfig, surveyRecordTitle, surveyRecordCode, surveyRecordDate, surveyRecordPerson, surveyDetailUrl, getSurveyRecord, getSurveyPage } from '@/api/webgis/survey-records';
-const props = defineProps<{ map: L.Map; initialKind?: string; recordId?: string }>();
+const props = defineProps<{ initialKind?: string; recordId?: string }>();
+const emit = defineEmits<{
+  (e: 'draw', items: SurveyDrawing[], visible: boolean): void;
+  (e: 'focus', points: [number, number][]): void;
+}>();
 const panel = ref(false), selected = ref<any>(null), kind = ref(props.initialKind || 'bird');
 const records = ref<any[]>([]), total = ref(0), loading = ref(false), error = ref(''), visible = ref(true);
 const config = computed(() => surveyConfig(kind.value));
 const kindIndex = computed(() => surveyKinds.findIndex(item => item.id === kind.value));
 const points = (record: any) => surveyPositions(kind.value, record);
 const locatedCount = computed(() => records.value.filter(row => points(row).length).length);
-const escapeText = (text: string) => text.replace(/[&<>"']/g, value => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[value]!));
-const group = L.featureGroup().addTo(props.map);
 let generation = 0, pageNo = 0, disposed = false, loaded = false;
 function draw() {
-  group.clearLayers();
-  for (const record of records.value) {
-    const locations = points(record), line: L.LatLngTuple[] = [];
-    for (const point of locations) {
-      const latlng: L.LatLngTuple = [point.lat, point.lng]; line.push(latlng);
-      // SVG circle markers avoid external marker assets and untrusted HTML.
-      const marker = L.circleMarker(latlng, { className: 'survey-point', radius: 8, color: '#fff', weight: 2, fillColor: config.value.color, fillOpacity: .95 });
-      marker.bindTooltip(escapeText(`${config.value.name} · ${surveyRecordCode(record)} · ${point.label}`), { direction: 'top' });
-      marker.on('click', () => { selected.value = record; panel.value = false; });
-      marker.addTo(group);
-    }
-    if (line.length > 1) L.polyline(line, { className: 'survey-line', color: config.value.color, weight: 3 }).on('click', () => { selected.value = record; panel.value = false; }).addTo(group);
-  }
+  const items = records.value.map((record): SurveyDrawing => {
+    const positions = points(record);
+    return {
+      id: String(record.id),
+      points: positions.map(p => [p.lat, p.lng]),
+      labels: positions.map(p => `${config.value.name} · ${surveyRecordCode(record)} · ${p.label}`),
+      color: config.value.color
+    };
+  });
+  emit('draw', items, visible.value);
 }
-function select(record: any) {
-  selected.value = record;
-  const locations = points(record);
+function pick(id: string) {
+  const record = records.value.find(row => String(row.id) === id);
+  if (record) { selected.value = record; panel.value = false; }
+}
+defineExpose({ pick });
+function focus(list: any[]) {
+  const locations = list.flatMap(record => points(record).map(p => [p.lat, p.lng] as [number, number]));
   if (!locations.length) return;
-  visible.value = true; if (!props.map.hasLayer(group)) group.addTo(props.map);
-  props.map.fitBounds(L.latLngBounds(locations.map(p => [p.lat, p.lng] as L.LatLngTuple)), { padding: [45, 130], maxZoom: 16 });
+  if (!visible.value) { visible.value = true; draw(); }
   panel.value = false;
+  emit('focus', locations);
 }
-function fitAll() { const bounds = group.getBounds(); if (bounds.isValid()) { panel.value = false; visible.value = true; if (!props.map.hasLayer(group)) group.addTo(props.map); props.map.fitBounds(bounds, { padding: [35, 130], maxZoom: 16 }); } }
+function select(record: any) { selected.value = record; focus([record]); }
+function fitAll() { focus(records.value); }
 function detail(record: any) { uni.navigateTo({ url: surveyDetailUrl(kind.value, record.id) }); }
-function setVisibility(event: any) { visible.value = !!event.detail.value; if (visible.value) group.addTo(props.map); else group.remove(); }
+function setVisibility(event: any) { visible.value = !!event.detail.value; draw(); }
 async function load(reset: boolean) {
   if (loading.value || disposed) return;
   const current = ++generation, requestedKind = kind.value, page = reset ? 1 : pageNo + 1;
@@ -87,7 +91,7 @@ async function load(reset: boolean) {
 }
 async function changeKind(event: any) {
   const next = surveyKinds[Number(event.detail.value)]; if (!next || next.id === kind.value) return;
-  generation++; loading.value = false; kind.value = next.id; records.value = []; total.value = 0; pageNo = 0; selected.value = null; group.clearLayers();
+  generation++; loading.value = false; kind.value = next.id; records.value = []; total.value = 0; pageNo = 0; selected.value = null; draw();
   await load(true);
 }
 onMounted(async () => {
@@ -100,12 +104,12 @@ onMounted(async () => {
 });
 // Loading is user initiated, avoiding unauthorized requests for unrelated types.
 watch(panel, value => { if (value && !loaded && !props.recordId) load(true); });
-onBeforeUnmount(() => { disposed = true; generation++; group.clearLayers(); group.remove(); });
+onBeforeUnmount(() => { disposed = true; generation++; });
 </script>
 
 <style scoped>
 .survey-toggle { position:absolute; right:30rpx; bottom:calc(530rpx + env(safe-area-inset-bottom,0px)); z-index:1000; background:#fff; color:#27654b; border-radius:22rpx; padding:22rpx 14rpx; font-size:23rpx; box-shadow:0 4rpx 18rpx #0002; }
-.survey-panel { position:absolute; z-index:1003; left:24rpx; right:24rpx; top:calc(116rpx + env(safe-area-inset-top,0px)); max-height:72vh; background:#fff; border-radius:22rpx; padding:24rpx; box-shadow:0 8rpx 30rpx #0002; }
+.survey-panel { position:absolute; z-index:1003; left:24rpx; right:24rpx; top:calc(116rpx + var(--status-bar-height,0px)); max-height:72vh; background:#fff; border-radius:22rpx; padding:24rpx; box-shadow:0 8rpx 30rpx #0002; }
 .survey-heading,.survey-tools,.row-actions,.summary-title { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
 .survey-heading,.summary-title { font-size:29rpx; font-weight:700; color:#244d3d; }.close { font-size:38rpx; }.kind-select { display:flex; justify-content:space-between; padding:20rpx; margin:20rpx 0 8rpx; background:#edf4ee; border-radius:12rpx; font-size:27rpx; }
 .survey-tools { font-size:22rpx; color:#657a6c; }.survey-tools button { margin:0; font-size:23rpx; }.source-note { display:block; font-size:22rpx; color:#77877a; line-height:1.6; padding:12rpx 0; }

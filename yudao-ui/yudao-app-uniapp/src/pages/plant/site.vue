@@ -17,7 +17,7 @@
 
     <!-- 样地列表 -->
     <view v-if="referenceDate || referenceError || draftAvailable" class="local-reference">
-      <text v-if="referenceDate">离线资料 · {{ new Date(referenceDate).toLocaleDateString() }}</text>
+      <text v-if="referenceDate">离线资料 · {{ formatFieldDate(referenceDate) }}</text>
       <text v-if="referenceError" @click="fetchList">{{ referenceError }} · 重试</text>
       <button v-if="draftAvailable" size="mini" @click="restoreDraft">继续填写草稿</button>
     </view>
@@ -82,38 +82,39 @@
           <FieldStatus :work="work" :busy="savingDraft || submitting" photo :has-position="!!(form.longitude && form.latitude)" @save="saveDraft" />
           <view class="form-item">
             <text class="form-label">名称 *</text>
-            <view class="input-wrap"><input v-model="form.name" placeholder="如：苍山冷杉人工林样地" /></view>
+            <view class="input-wrap"><FieldInput v-model="form.name" placeholder="如：苍山冷杉人工林样地" /></view>
           </view>
           <view class="form-item">
             <text class="form-label">编码 *</text>
-            <view class="input-wrap"><input v-model="form.code" placeholder="如：SITE-001" /></view>
+            <view class="input-wrap"><FieldInput v-model="form.code" placeholder="如：SITE-001" /></view>
           </view>
           <view class="form-item">
             <text class="form-label">地点名称</text>
-            <view class="input-wrap"><input v-model="form.placeName" placeholder="如：东北林业大学实验林场" /></view>
+            <view class="input-wrap"><FieldInput v-model="form.placeName" placeholder="如：东北林业大学实验林场" /></view>
           </view>
           <view class="form-item">
             <text class="form-label">样地编号</text>
-            <view class="input-wrap"><input v-model="form.placeCode" placeholder="如：STUDY-SITE-001" /></view>
+            <view class="input-wrap"><FieldInput v-model="form.placeCode" placeholder="如：STUDY-SITE-001" /></view>
           </view>
           <view class="form-item">
             <text class="form-label">经度</text>
             <view class="gps-row">
-              <view class="input-wrap flex-1"><input type="digit" v-model="form.longitude" placeholder="经度" /></view>
-              <button class="gps-btn" @click="fetchGps">{{ locating ? '取消' : '定位' }}</button>
+              <view class="input-wrap flex-1"><FieldInput type="digit" v-model="form.longitude" placeholder="经度" /></view>
+              <button class="gps-btn" @click="fetchGps">{{ locating ? '取消' : gpsInfo || gpsStatus ? '重定位' : '定位' }}</button>
             </view>
+            <text v-if="gpsInfo" class="location-info">{{ gpsInfo }}</text>
           </view>
           <view class="form-item">
             <text class="form-label">纬度</text>
-            <view class="input-wrap"><input type="digit" v-model="form.latitude" placeholder="纬度" /></view>
+            <view class="input-wrap"><FieldInput type="digit" v-model="form.latitude" placeholder="纬度" /></view>
           </view>
           <view class="form-item">
             <text class="form-label">海拔 (m)</text>
-            <view class="input-wrap"><input type="digit" v-model="form.altitude" placeholder="海拔高度" /></view>
+            <view class="input-wrap"><FieldInput type="digit" v-model="form.altitude" placeholder="海拔高度" /></view>
           </view>
           <view class="form-item">
             <text class="form-label">描述</text>
-            <view class="input-wrap textarea-wrap"><textarea v-model="form.description" placeholder="样地环境描述" /></view>
+            <view class="input-wrap textarea-wrap"><FieldInput multiline v-model="form.description" placeholder="样地环境描述" /></view>
           </view>
         </view>
         <view class="modal-footer">
@@ -127,8 +128,10 @@
 </template>
 
 <script lang="ts">
+import { formatFieldDate } from '@/utils/field-date';
+import FieldInput from '@/components/FieldInput.vue';
 import FieldStatus from '@/components/FieldStatus.vue';
-import { useFieldLocation } from '@/utils/field-location';
+import { positionNote, reviewPosition, useFieldLocation } from '@/utils/field-location';
 import { defineComponent, ref, computed, onMounted } from 'vue';
 import { notifyReviewSaved, saveForReview } from '@/utils/offline';
 import { accountScope } from '@/utils/account-scope';
@@ -149,7 +152,7 @@ interface SiteItem {
 
 export default defineComponent({
   name: 'PlantSite',
-  components: { FieldStatus },
+  components: { FieldInput, FieldStatus },
   setup() {
     const loading = ref(false);
     const submitting = ref(false);
@@ -197,11 +200,17 @@ export default defineComponent({
       }
     };
 
-    const fetchGps = () => gps.locate(fix => {
-      form.value.longitude = fix.longitude.toFixed(6);
-      form.value.latitude = fix.latitude.toFixed(6);
-      if (fix.altitude !== undefined) form.value.altitude = Math.round(fix.altitude).toString();
-    });
+    const gpsInfo = computed(() => positionNote(form.value, draft.work.note.fixes?.point));
+    const fetchGps = () => {
+      const version = draft.work.generation;
+      gps.locate(fix => {
+        if (version !== draft.work.generation || !draft.work.ready) return;
+        form.value.longitude = fix.longitude.toFixed(6);
+        form.value.latitude = fix.latitude.toFixed(6);
+        if (fix.altitude !== undefined) form.value.altitude = Math.round(fix.altitude).toString();
+        draft.work.note.fixes = { ...draft.work.note.fixes, point: fix };
+      }, form.value);
+    };
 
     const closeModal = async () => {
       if (submitting.value || draft.saving.value) return;
@@ -241,7 +250,7 @@ export default defineComponent({
           apiType: 'monitor-site',
           title: `植物样地 · ${payload.name}`,
           subtitle: `${payload.code}${payload.placeName ? ` | ${payload.placeName}` : ''}`,
-          payload
+          payload: reviewPosition(payload, 'plant', draft.work.note.fixes)
         };
         notifyReviewSaved(await saveForReview(offlineRecord, owner, draft.clientRecordId.value, local, draft.files));
         if (await draft.finish() === false) return;
@@ -264,13 +273,14 @@ export default defineComponent({
       if (opts.newForm || opts.workId) showModal.value = true;
     });
 
-    return { work: draft.work, closeModal, openModal, locating: gps.locating, referenceDate, referenceError, fetchList, draftAvailable: draft.available,
+    return { formatFieldDate, gpsInfo, gpsStatus: gps.status, work: draft.work, closeModal, openModal, locating: gps.locating, referenceDate, referenceError, fetchList, draftAvailable: draft.available,
       savingDraft: draft.saving, saveDraft: draft.save, restoreDraft: draft.restore, loading, submitting, searchQuery, showModal, list, filteredList, form, fetchGps, handleCreate, goToQuadrat };
   }
 });
 </script>
 
 <style scoped>
+.location-info {display:block;padding:12rpx 0;color:#526b60;font-size:24rpx;line-height:1.5;}
 .local-reference { padding: 12rpx 24rpx; font-size: 24rpx; color: #47644f; }
 .local-reference text { display: block; }
 .local-reference button { margin: 8rpx 0; }

@@ -1,5 +1,6 @@
+import type { FieldFixes } from './field-location';
 import { accountScope } from './account-scope';
-import { newSubmissionId } from './offline';
+import { newSubmissionId, unavailableMedia } from './offline';
 
 export const TRIAL_SCOPE = 'trial-v1';
 export const DRAFT_EVENT = 'field:drafts';
@@ -15,6 +16,7 @@ export interface LocalNote {
   longitude?: string;
   latitude?: string;
   accuracy?: number;
+  fixes?: FieldFixes;
   reference?: string;
 }
 export interface DraftInfo {
@@ -26,6 +28,7 @@ export interface DraftInfo {
   state: 'editing' | 'ready' | 'attachment';
   origin?: 'trial';
   hasPhoto: boolean;
+  missingMedia?: boolean;
   clientRecordId?: string;
   hint?: string;
   awaitingReceipt?: boolean;
@@ -179,21 +182,36 @@ function transferWeb(scope: string, target: string, row: DraftInfo, check: () =>
 // #ifndef H5
 const prefix = 'field_work_v2:';
 const key = (scope: string, id: string) => prefix + scope + ':' + id;
+// Cache only version numbers in the app's single JS service. Every read,
+// write and removal below updates the same cache, including in other pages.
+const revisions = new Map<string, number>();
+function remember(name: string, updated: number) {
+  if (revisions.size >= 128) revisions.clear();
+  revisions.set(name, updated);
+}
 
 function readLocal(scope: string, id: string): Draft | undefined {
   const raw = uni.getStorageSync(key(scope, id));
-  if (!raw) return;
+  if (!raw) {
+    revisions.delete(key(scope, id));
+    return;
+  }
   const row: Draft = JSON.parse(raw);
   if (row.scope !== scope || row.id !== id) throw new Error('记录归属不符，请检查原调查账号。');
+  remember(key(scope, id), row.updated);
   return row;
 }
 
 function put(row: Draft, expected: number) {
   const old = readLocal(row.scope, row.id);
-  if ((old?.updated ?? 0) !== expected || (old && old.updated >= row.updated)) {
+  const written = old?.updated ?? 0;
+  const batch = pending.get(key(row.scope, row.id));
+  const missedWrite = batch?.stamp === expected && batch.prior.has(written);
+  if ((written !== expected && !missedWrite) || (old && old.updated >= row.updated)) {
     throw new Error('同一表单已有更新，请回到同步中心核对。');
   }
   try {
+    clearCheckpoint(key(row.scope, row.id));
     uni.setStorageSync(key(row.scope, row.id), JSON.stringify(row));
     if (readLocal(row.scope, row.id)?.updated !== row.updated) throw new Error('写入未完成');
   } catch {
@@ -207,7 +225,9 @@ async function saveNative(row: Draft, expected = 0) {
 }
 
 async function readNative(scope: string, id: string) {
-  return readLocal(scope, id);
+  const row = readLocal(scope, id);
+  if (row) row.missingMedia = (await unavailableMedia([row.model, row.note])).length > 0;
+  return row;
 }
 
 async function listNative(scope: string) {
@@ -216,7 +236,11 @@ async function listNative(scope: string) {
   for (const name of uni.getStorageInfoSync().keys) {
     if (!name.startsWith(start)) continue;
     const draft = readLocal(scope, name.slice(start.length));
-    if (draft) rows.push(header(draft));
+    if (draft) {
+      const info = header(draft);
+      info.missingMedia = (await unavailableMedia([draft.model, draft.note])).length > 0;
+      rows.push(info);
+    }
   }
   return rows.sort((a, b) => b.updated - a.updated);
 }
@@ -225,7 +249,9 @@ async function forgetNative(scope: string, id: string, expected: number) {
   const row = readLocal(scope, id);
   if (!row) return;
   if (row.updated !== expected) throw new Error('草稿已变更，请核对后重试。');
+  clearCheckpoint(key(scope, id));
   uni.removeStorageSync(key(scope, id));
+  revisions.delete(key(scope, id));
   uni.$emit(DRAFT_EVENT);
 }
 
@@ -247,6 +273,58 @@ async function transferNative(scope: string, target: string, row: DraftInfo, che
 }
 
 // #endif
+
+// Native app pages share one JS service and one serialized writer. Update
+// storage on every input. Read back the newest revision after a typing burst
+// so reads do not stall the delivery of the next few key events.
+const pending = new Map<string, { stamp: number; prior: Set<number>; timer: ReturnType<typeof setTimeout> }>();
+export function hasCheckpoint(scope: string, id: string) {
+  // #ifndef H5
+  return pending.has(key(scope, id));
+  // #endif
+  // #ifdef H5
+  return false;
+  // #endif
+}
+
+export function checkpointWork(row: Draft, expected: number, verified: (error?: Error, persisted?: number) => void) {
+  // #ifndef H5
+  const name = key(row.scope, row.id);
+  const previous = pending.get(name);
+  const current = previous?.stamp ?? revisions.get(name) ?? readLocal(row.scope, row.id)?.updated ?? 0;
+  if (current !== expected || current >= row.updated) throw new Error('当前草稿已有更新，请重新打开。');
+  uni.setStorageSync(name, JSON.stringify(row));
+  if (previous) clearTimeout(previous.timer);
+  const prior = previous?.prior ?? new Set<number>();
+  prior.add(expected);
+  const timer = setTimeout(() => {
+    pending.delete(name);
+    try {
+      const saved = readLocal(row.scope, row.id);
+      if (saved?.updated !== row.updated) {
+        const persisted = saved?.updated ?? 0;
+        verified(new Error('写入未完成，请检查本机存储。'), prior.has(persisted) ? persisted : undefined);
+        return;
+      }
+      verified();
+      uni.$emit(DRAFT_EVENT);
+    } catch (e) {
+      revisions.delete(name);
+      verified(e as Error);
+    }
+  }, 160);
+  pending.set(name, { stamp: row.updated, prior, timer });
+  return true;
+  // #endif
+  // #ifdef H5
+  return false;
+  // #endif
+}
+function clearCheckpoint(name: string) {
+  const entry = pending.get(name);
+  if (entry) clearTimeout(entry.timer);
+  pending.delete(name);
+}
 
 export async function saveWork(row: Draft, expected = 0) {
   // #ifdef H5

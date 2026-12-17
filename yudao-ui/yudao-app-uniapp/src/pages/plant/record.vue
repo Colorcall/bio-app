@@ -21,7 +21,7 @@
           <text class="section-title">选择样方</text>
         </view>
         <view class="quadrat-selector">
-          <text v-if="referenceDate" class="field-caption">离线样方 · {{ new Date(referenceDate).toLocaleDateString() }}</text>
+          <text v-if="referenceDate" class="field-caption">离线样方 · {{ formatFieldDate(referenceDate) }}</text>
           <view v-if="quadratLoading" class="loading-hint">
             <text class="loading-spinner">✨</text>
             <text>正在检索样方列表...</text>
@@ -78,7 +78,7 @@
         <view class="form-item">
           <text class="form-label">调查人员 <text class="required">*</text></text>
           <!-- 重要修改：不再用外层view包input，而是直接将样式给input -->
-          <input class="styled-input" v-model="form.monitorUser" placeholder="如：张三, 李四" placeholder-class="input-placeholder" />
+          <FieldInput class="styled-input" v-model="form.monitorUser" placeholder="如：张三, 李四" placeholder-class="input-placeholder" />
           <text v-if="showErrors && !form.monitorUser.trim()" class="validation-hint">请填写调查人员</text>
         </view>
 
@@ -91,7 +91,7 @@
 
         <view class="form-item">
           <text class="form-label">记录备注</text>
-          <textarea class="styled-textarea" v-model="form.remark" placeholder="添加备注信息..." placeholder-class="input-placeholder" />
+          <FieldInput multiline class="styled-textarea" v-model="form.remark" placeholder="添加备注信息..." placeholder-class="input-placeholder" />
         </view>
 
         <view class="form-item">
@@ -145,48 +145,48 @@
             <view class="sp-form-item full">
               <text class="sp-label">中文名 <text class="required">*</text></text>
               <!-- 重要修改：移除不必要的嵌套结构，直接样式应用到input本身 -->
-              <input class="sp-input" v-model="sp.plantNameCn" :disabled="!!sp.plantId" placeholder="输入物种中文名" placeholder-class="input-placeholder" />
+              <FieldInput class="sp-input" v-model="sp.plantNameCn" :disabled="!!sp.plantId" placeholder="输入物种中文名" placeholder-class="input-placeholder" />
               <text v-if="showErrors && !sp.plantNameCn.trim()" class="validation-hint">请填写物种中文名</text>
             </view>
             <view class="sp-form-item full">
               <text class="sp-label">拉丁学名</text>
-              <input class="sp-input" v-model="sp.plantNameLat" :disabled="!!sp.plantId" placeholder="输入物种拉丁名" placeholder-class="input-placeholder" />
+              <FieldInput class="sp-input" v-model="sp.plantNameLat" :disabled="!!sp.plantId" placeholder="输入物种拉丁名" placeholder-class="input-placeholder" />
             </view>
           </view>
 
           <!-- 乔木层指标 -->
           <view class="sp-form-grid" v-if="monitorType === 1">
-            <view class="sp-form-item"><text class="sp-label">株数</text><input class="sp-input" type="number" v-model="sp.count" placeholder="株" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">胸径(cm)</text><input class="sp-input" type="digit" v-model="sp.dbh" placeholder="DBH" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">树高(m)</text><input class="sp-input" type="digit" v-model="sp.height" placeholder="H" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">枝下高(m)</text><input class="sp-input" type="digit" v-model="sp.branchHeight" placeholder="Hsub" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">冠幅长(m)</text><input class="sp-input" type="digit" v-model="sp.crownLength" placeholder="L" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">冠幅宽(m)</text><input class="sp-input" type="digit" v-model="sp.crownWidth" placeholder="W" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">株数</text><FieldInput class="sp-input" type="number" v-model="sp.count" placeholder="株" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">胸径(cm)</text><FieldInput class="sp-input" type="digit" v-model="sp.dbh" placeholder="DBH" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">树高(m)</text><FieldInput class="sp-input" type="digit" v-model="sp.height" placeholder="H" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">枝下高(m)</text><FieldInput class="sp-input" type="digit" v-model="sp.branchHeight" placeholder="Hsub" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">冠幅长(m)</text><FieldInput class="sp-input" type="digit" v-model="sp.crownLength" placeholder="L" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">冠幅宽(m)</text><FieldInput class="sp-input" type="digit" v-model="sp.crownWidth" placeholder="W" placeholder-class="input-placeholder"/></view>
           </view>
 
           <!-- 灌木层指标 -->
           <view class="sp-form-grid" v-if="monitorType === 2">
-            <view class="sp-form-item"><text class="sp-label">株丛数</text><input class="sp-input" type="number" v-model="sp.clusterCount" placeholder="丛" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">最大基径(cm)</text><input class="sp-input" type="digit" v-model="sp.maxBaseDiameter" placeholder="MaxD" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">平均基径(cm)</text><input class="sp-input" type="digit" v-model="sp.avgBaseDiameter" placeholder="AvgD" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">盖度(%)</text><input class="sp-input" type="number" v-model="sp.coverage" placeholder="0-100" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">最大高(m)</text><input class="sp-input" type="digit" v-model="sp.maxHeight" placeholder="MaxH" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">平均高(m)</text><input class="sp-input" type="digit" v-model="sp.avgHeight" placeholder="AvgH" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">株丛数</text><FieldInput class="sp-input" type="number" v-model="sp.clusterCount" placeholder="丛" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">最大基径(cm)</text><FieldInput class="sp-input" type="digit" v-model="sp.maxBaseDiameter" placeholder="MaxD" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">平均基径(cm)</text><FieldInput class="sp-input" type="digit" v-model="sp.avgBaseDiameter" placeholder="AvgD" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">盖度(%)</text><FieldInput class="sp-input" type="number" v-model="sp.coverage" placeholder="0-100" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">最大高(m)</text><FieldInput class="sp-input" type="digit" v-model="sp.maxHeight" placeholder="MaxH" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">平均高(m)</text><FieldInput class="sp-input" type="digit" v-model="sp.avgHeight" placeholder="AvgH" placeholder-class="input-placeholder"/></view>
           </view>
 
           <!-- 草本层指标 -->
           <view class="sp-form-grid" v-if="monitorType === 3">
-            <view class="sp-form-item"><text class="sp-label">密度(株/㎡)</text><input class="sp-input" type="digit" v-model="sp.density" placeholder="D" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">盖度(%)</text><input class="sp-input" type="number" v-model="sp.coverage" placeholder="0-100" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">多度(%)</text><input class="sp-input" type="digit" v-model="sp.abundance" placeholder="Abd" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">最大高(m)</text><input class="sp-input" type="digit" v-model="sp.maxHeight" placeholder="MaxH" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">平均高(m)</text><input class="sp-input" type="digit" v-model="sp.avgHeight" placeholder="AvgH" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">密度(株/㎡)</text><FieldInput class="sp-input" type="digit" v-model="sp.density" placeholder="D" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">盖度(%)</text><FieldInput class="sp-input" type="number" v-model="sp.coverage" placeholder="0-100" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">多度(%)</text><FieldInput class="sp-input" type="digit" v-model="sp.abundance" placeholder="Abd" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">最大高(m)</text><FieldInput class="sp-input" type="digit" v-model="sp.maxHeight" placeholder="MaxH" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">平均高(m)</text><FieldInput class="sp-input" type="digit" v-model="sp.avgHeight" placeholder="AvgH" placeholder-class="input-placeholder"/></view>
           </view>
 
           <!-- 通用：物候/备注 -->
           <view class="sp-form-grid">
-            <view class="sp-form-item"><text class="sp-label">物候</text><input class="sp-input" v-model="sp.phenology" placeholder="如：花期" placeholder-class="input-placeholder"/></view>
-            <view class="sp-form-item"><text class="sp-label">备注</text><input class="sp-input" v-model="sp.remark" placeholder="备注" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">物候</text><FieldInput class="sp-input" v-model="sp.phenology" placeholder="如：花期" placeholder-class="input-placeholder"/></view>
+            <view class="sp-form-item"><text class="sp-label">备注</text><FieldInput class="sp-input" v-model="sp.remark" placeholder="备注" placeholder-class="input-placeholder"/></view>
           </view>
         </view>
       </view>
@@ -207,6 +207,7 @@
 </template>
 
 <script lang="ts">
+import FieldInput from '@/components/FieldInput.vue';
 import { defineComponent, ref, onMounted, computed } from 'vue';
 import { useSurveyDraft } from '@/utils/survey-draft';
 import FieldStatus from '@/components/FieldStatus.vue';
@@ -222,7 +223,7 @@ import SurveySpeciesPicker from '@/components/SurveySpeciesPicker.vue';
 
 export default defineComponent({
   name: 'PlantRecord',
-  components: { SurveySpeciesPicker, FieldStatus },
+  components: { FieldInput, SurveySpeciesPicker, FieldStatus },
   setup() {
     const monitorType = ref(1);
     const owner = accountScope();

@@ -13,16 +13,33 @@ interface Tenant {
   name: string;
 }
 
+const tenantKey = 'field_selected_tenant_v1';
+function savedTenant(): Tenant | null {
+  try {
+    const cached = JSON.parse(uni.getStorageSync(tenantKey) || 'null');
+    if (Number(cached?.id) > 0 && typeof cached?.name === 'string' && cached.name.trim()) {
+      return { id: Number(cached.id), name: cached.name };
+    }
+  } catch { /* Allow login when the previous display name is unavailable. */ }
+  return null;
+}
+
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     token: uni.getStorageSync('token') || '' as string,
     refreshToken: uni.getStorageSync('refreshToken') || '' as string,
-    tenantId: uni.getStorageSync('tenantId') || null as number | null,
+    tenantId: Number(uni.getStorageSync('tenantId')) || null as number | null,
+    cachedTenant: savedTenant(),
     userInfo: uni.getStorageSync('userInfo') ? JSON.parse(uni.getStorageSync('userInfo')) : null as UserInfo | null,
     tenants: [] as Tenant[]
   }),
   
   getters: {
+    tenantName(): string {
+      if (!this.tenantId) return '';
+      const fresh = this.tenants.find(t => Number(t.id) === this.tenantId);
+      return fresh?.name || (this.cachedTenant?.id === this.tenantId ? this.cachedTenant.name : '');
+    },
     isLoggedIn(): boolean {
       return !!this.token;
     }
@@ -39,12 +56,13 @@ export const useAuthStore = defineStore('auth', {
     
     // 设置当前选中的租户
     setTenantId(tenantId: number | null) {
-      this.tenantId = tenantId;
+      this.tenantId = Number(tenantId) || null;
       if (tenantId !== null) {
         uni.setStorageSync('tenantId', tenantId.toString());
       } else {
         uni.removeStorageSync('tenantId');
       }
+      this.rememberTenant();
     },
     
     // 保存用户信息
@@ -60,6 +78,16 @@ export const useAuthStore = defineStore('auth', {
     // 保存可用的多租户列表
     setTenants(tenants: Tenant[]) {
       this.tenants = tenants;
+      this.rememberTenant();
+    },
+
+    rememberTenant() {
+      const active = this.tenants.find(t => Number(t.id) === this.tenantId);
+      this.cachedTenant = active && active.name ? { id: Number(active.id), name: active.name } : null;
+      try {
+        if (this.cachedTenant) uni.setStorageSync(tenantKey, JSON.stringify(this.cachedTenant));
+        else uni.removeStorageSync(tenantKey);
+      } catch { /* A display-only cache must never block authentication. */ }
     },
     
     // 清除登录信息 (注销/Token失效)

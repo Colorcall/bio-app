@@ -14,14 +14,14 @@
       <view v-for="field in config.fields" :key="field.key" class="form-item" :class="{ hidden: field.type === 'location' && kind !== 'station' }">
         <text class="label">{{ field.label }}<text v-if="field.required" class="required"> *</text></text>
 
-        <input
+        <FieldInput
           v-if="field.type === 'input' || field.type === 'number'"
           v-model="form[field.key]"
           class="input"
           :type="field.type === 'number' ? 'digit' : 'text'"
           :placeholder="field.placeholder || `请输入${field.label}`"
         />
-        <textarea
+        <FieldInput multiline
           v-else-if="field.type === 'textarea'"
           v-model="form[field.key]"
           class="textarea"
@@ -35,8 +35,9 @@
         </picker>
         <view v-else-if="field.type === 'location'" class="location-button" @click="locate">
           <uni-icons type="location-filled" size="18" color="#2e7d32" />
-          <text>{{ locating ? '取消定位' : '获取当前位置并填写经纬度' }}</text>
+          <text>{{ locating ? '取消定位' : gpsInfo || gpsStatus ? '重新定位并填写经纬度' : '获取当前位置并填写经纬度' }}</text>
         </view>
+        <text v-if="field.type === 'location' && gpsInfo" class="location-info">{{ gpsInfo }}</text>
       </view>
     </view>
 
@@ -55,8 +56,9 @@
 </template>
 
 <script lang="ts">
+import FieldInput from '@/components/FieldInput.vue';
 import FieldStatus from '@/components/FieldStatus.vue';
-import { useFieldLocation } from '@/utils/field-location';
+import { positionNote, reviewPosition, useFieldLocation } from '@/utils/field-location';
 
 import { computed, defineComponent, onMounted, reactive, ref } from 'vue';
 import { environmentApi, type EnvironmentKind } from '@/api/environment';
@@ -67,7 +69,7 @@ import { environmentConfigs, isEnvironmentKind, type EnvironmentField } from './
 
 export default defineComponent({
   name: 'EnvironmentRecord',
-  components: { FieldStatus },
+  components: { FieldInput, FieldStatus },
   setup() {
     const kind = ref<EnvironmentKind>('meteorology');
     const recordId = ref<number | null>(null);
@@ -109,10 +111,16 @@ export default defineComponent({
       if (item) form[field.key] = item.value;
     };
 
-    const locate = () => gps.locate(fix => {
-      form.longitude = fix.longitude.toFixed(6);
-      form.latitude = fix.latitude.toFixed(6);
-    });
+    const gpsInfo = computed(() => positionNote(form, draft.work.note.fixes?.point));
+    const locate = () => {
+      const version = draft.work.generation;
+      gps.locate(fix => {
+        if (version !== draft.work.generation || !draft.work.ready) return;
+        form.longitude = fix.longitude.toFixed(6);
+        form.latitude = fix.latitude.toFixed(6);
+        draft.work.note.fixes = { ...draft.work.note.fixes, point: fix };
+      }, form);
+    };
 
     const loadRecord = async () => {
       if (!recordId.value) return;
@@ -176,7 +184,7 @@ export default defineComponent({
           notifyReviewSaved(await saveForReview({
             module: 'environment', apiType: kind.value, title: config.value.title,
             subtitle: payload.stationName || payload.name || dateValue(payload.recordDate || payload.usageDate),
-            payload
+            payload: reviewPosition(payload, kind.value, draft.work.note.fixes)
           }, owner, draft.clientRecordId.value, local, draft.files));
         }
         if (await draft.finish() === false) return;
@@ -206,7 +214,7 @@ export default defineComponent({
     });
 
     return {
-      kind, config, form, isEdit, submitting, locating, completed,
+      kind, config, form, isEdit, submitting, locating, gpsInfo, gpsStatus: gps.status, completed,
       work: draft.work, draftAvailable: draft.available, savingDraft: draft.saving, saveDraft: draft.save, restoreDraft: draft.restore,
       dateValue, setDate, selectIndex, selectLabel, setSelect, locate, submit
     };
@@ -215,6 +223,7 @@ export default defineComponent({
 </script>
 
 <style scoped>
+.location-info {display:block;padding:12rpx 0;color:#526b60;font-size:24rpx;line-height:1.5;}
 .draft-actions { display: flex; justify-content: flex-end; gap: 12rpx; margin-bottom: 14rpx; }
 .draft-actions button { margin: 0; color: #286142; }
 

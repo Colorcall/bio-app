@@ -30,13 +30,16 @@ export interface MySubmission {
   bizId?: number;
 }
 
+export interface SubmissionRequest {
+  moduleType: SubmissionModuleType;
+  bizTitle: string;
+  bizSummary?: string;
+  clientRecordId: string;
+  payload: Record<string, any>;
+}
+
 export const appSubmissionApi = {
-  create: (data: {
-    moduleType: SubmissionModuleType;
-    bizTitle: string;
-    bizSummary?: string;
-    clientRecordId?: string;
-    payload: Record<string, any>;
-  }) => request.post<number>('/app/submission/create', data, { silent: true }),
+  create: (data: SubmissionRequest) => request.post<number>('/app/submission/create', data, { silent: true }),
+  receipt: (data: SubmissionRequest) => request.post<number>('/app/submission/receipt', data, { silent: true }),
   getMyPage: (params: any, silent = false) => request.get<{ list: MySubmission[]; total: number }>('/app/submission/my-page', params, { silent })
 };
