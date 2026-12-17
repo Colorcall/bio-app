@@ -121,6 +121,7 @@
 
 <script lang="ts">
 import { formatFieldDate } from '@/utils/field-date';
+import { fieldNumber } from '@/utils/field-number';
 import FieldInput from '@/components/FieldInput.vue';
 import FieldStatus from '@/components/FieldStatus.vue';
 import { siteReferences } from '@/utils/offline-reference';
@@ -207,9 +208,9 @@ export default defineComponent({
     });
 
     const computedArea = computed(() => {
-      const l = parseFloat(form.value.length);
-      const w = parseFloat(form.value.width);
-      return (l && w) ? (l * w).toFixed(1) : '';
+      const l = Number(form.value.length);
+      const w = Number(form.value.width);
+      return l > 0 && w > 0 && Number.isFinite(l * w) ? (l * w).toFixed(1) : '';
     });
 
     const getTypeName = (type: number) => {
@@ -254,9 +255,15 @@ export default defineComponent({
         uni.showToast({ title: '名称、编码、长宽必填', icon: 'none' });
         return;
       }
-      const l = parseFloat(form.value.length);
-      const w = parseFloat(form.value.width);
-      if (!Number.isFinite(l) || !Number.isFinite(w) || l <= 0 || w <= 0) {
+      let l: number, w: number;
+      try {
+        l = fieldNumber(form.value.length, 'length', '样方长度');
+        w = fieldNumber(form.value.width, 'width', '样方宽度');
+      } catch (error: any) {
+        uni.showToast({ title: error.message, icon: 'none' });
+        return;
+      }
+      if (!Number.isFinite(l * w) || l <= 0 || w <= 0) {
         uni.showToast({ title: '样方长宽必须为大于0的数字', icon: 'none' }); return;
       }
       const payload = {

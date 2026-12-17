@@ -1,3 +1,4 @@
+import { fieldNumber } from './field-number';
 import { mediaKind } from './field-media';
 import { animalFormConfigs } from '@/pages/animal/form-config';
 import { environmentConfigs } from '@/pages/environment/form-config';
@@ -60,9 +61,9 @@ export function setOfflineField(payload: any, field: OfflineField, value: any) {
   if (!field.path.length || field.kind === 'proof' || field.kind === 'attachment') return;
   let parent = payload;
   for (const key of field.path.slice(0, -1)) parent = parent[key];
-  if (field.kind === 'number') {
-    if (String(value).trim() === '' || !Number.isFinite(Number(value))) throw new Error(`${field.label}必须填写有效数字`);
-    value = Number(value);
+  const key = String(field.path[field.path.length - 1]);
+  if (field.kind === 'number' || key === 'monitorYear' || (key === 'firstFoundYear' && value != null && value !== '')) {
+    value = fieldNumber(value, key, field.label);
   }
-  parent[field.path[field.path.length - 1]] = value;
+  parent[key] = value;
 }
