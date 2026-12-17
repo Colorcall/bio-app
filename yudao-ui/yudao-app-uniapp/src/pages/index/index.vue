@@ -165,7 +165,7 @@ export default defineComponent({
       if (rec.module === 'animal') {
         const icons: Record<string, string> = {
           bird: '🦅', mammal: '🐅', fish: '🐟', amphibian: '🐸', reptile: '🦎',
-          nest: '🪺', 'nest-record': '🪺', 'epidemic-record': '🛡️'
+          nest: '🐣', 'nest-record': '🐣', 'epidemic-record': '🛡️'
         };
         return icons[rec.apiType] || '🐾';
       }
