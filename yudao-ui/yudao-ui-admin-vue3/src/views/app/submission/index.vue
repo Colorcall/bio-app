@@ -449,6 +449,7 @@ interface AttachmentItem {
 }
 
 const fieldLabelMap: Record<string, string> = {
+  fieldLocationProof: '定位来源与核对（采集端记录）',
   id: '数据 ID',
   reportId: '观测报告 ID',
   recordCode: '调查活动编号',

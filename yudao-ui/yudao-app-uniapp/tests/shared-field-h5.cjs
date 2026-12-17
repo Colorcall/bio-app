@@ -52,9 +52,38 @@ const mimes = {
           posts.push(r.postDataJSON());
           return ok(98000 + posts.length);
         }
+        if (name === 'webgis/map-setting/default')
+          return ok({ name: '测试地图', centerLatitude: 23, centerLongitude: 111, zoomLevel: 10, basemapType: 'terrain' });
+        if (name === 'webgis/datasource/list') return ok([]);
+        if (name === 'webgis/layer/list') return ok([
+          { id: 40, name: '模拟区域图层', serviceType: 'geojson', url: 'https://layers.invalid/boundary', visible: true }
+        ]);
+        if (name === 'animal/bird-monitor/page') return ok({ total: 1, list: [
+          { id: 7002, longitude: 111, latitude: 23, reportId: 'BIRDMAP2', locationName: '模拟调查点', surveyDate: '2026-12-17' }
+        ] });
+        if (name === 'plant/monitor-site/page') return ok({ total: 1, list: [{ id: 51, name: '测试样地', code: 'SITE51' }] });
+        if (name === 'plant/quadrat/list-by-site')
+          return ok([{ id: 61, siteId: 51, type: 1, name: '试验样方', code: 'Q61', width: 2, length: 3 }]);
         if (r.method() === 'GET') return ok({ list: [], total: 0 });
         unknown.push([name, r.method()]);
         return route.abort();
+      }
+      if (u.origin === 'https://layers.invalid') {
+        if (r.headers()['authorization'] || r.headers()['tenant-id']) unknown.push('credentials on external layer');
+        return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: {
+          type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: {
+            type: 'Polygon', coordinates: [[[110.93, 23.04], [110.93, 22.97], [111.07, 22.97], [111.07, 23.04], [110.93, 23.04]]]
+          } }]
+        } });
+      }
+      if (u.host === 'server.arcgisonline.com' || u.host.endsWith('.tile.openstreetmap.org')) {
+        if (r.headers().authorization) unknown.push('credentials on background tile');
+        if (u.host === 'server.arcgisonline.com' && /\/tile\/1[5-9]\//.test(u.pathname)) {
+          if (u.searchParams.get('blankTile') !== 'false') unknown.push('missing blank tile check');
+          return route.fulfill({ status: 404 });
+        }
+        return route.fulfill({ contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><path d="M0 0V256H256V0Z" fill="#edf5eb" stroke="#d4e3d2"/></svg>' });
       }
       // uni-app uses a decorative CSS transition texture. Exercise this screen without that network asset.
       if (u.href === 'https://cdn.dcloud.net.cn/img/shadow-grey.png' && r.resourceType() === 'image')
@@ -153,6 +182,12 @@ const mimes = {
       await fit();
       await untilText('离线可填写');
       await screen('bird320');
+      const animalId = l('.sub-form-item').filter({ hasText: '动物编号' }).locator('input').first();
+      await animalId.pressSequentially('123456', { delay: 25 });
+      assert.equal(await animalId.inputValue(), '123456');
+      assert(await animalId.isEditable());
+      await untilText('已存到手机');
+      console.log('PASS manual multi-digit animal ID remains editable.');
       await l('.field-safe .act').first().click();
       await untilText('BIRD-DEMO');
       await tap('植物');
@@ -231,6 +266,51 @@ const mimes = {
         .evaluate((img) => img.decode());
       await screen('synced');
       console.log('PASS H5 explicit import to signed-in owner, local only, then one opted-in submission');
+      await go('/pages/webgis/map');
+      await l('.survey-toggle').click();
+      await l('.survey-row').first().waitFor();
+      await l('.survey-panel .close').click();
+      await l('.survey-point').first().waitFor({ state: 'attached' });
+      await l('.leaflet-overlay-pane path:not(.survey-point)').first().waitFor({ state: 'attached' });
+      await l('.leaflet-tile-loaded').first().waitFor({ state: 'attached' });
+      await l('.survey-point').first().click();
+      await untilText('BIRDMAP2');
+      await l('uni-toast').first().waitFor({ state: 'hidden' });
+      await screen('map-point');
+      await l('.survey-toggle').click();
+      await l('.survey-row').first().click();
+      await untilText('已放大显示可用底图');
+      await l('.leaflet-tile-loaded[src*="/tile/14/"]').first().waitFor({ state: 'attached' });
+      assert.equal(await l('.survey-point').count(), 1);
+      await screen('map-fallback');
+      console.log('PASS high-zoom tile outage retains the selected survey at the same map scale.');
+      await l('.fab-layer').click();
+      await untilText('模拟区域图层');
+      await l('.layer-item uni-switch').click();
+      await l('.leaflet-overlay-pane path:not(.survey-point)').waitFor({ state: 'detached' });
+      await l('.managed-layer-header button, .managed-layer-header uni-button').first().click();
+      await page.waitForTimeout(350);
+      assert.equal(await l('.leaflet-overlay-pane path:not(.survey-point)').count(), 0);
+      assert.equal(await l('.survey-point').count(), 1);
+      await screen('map-layer-off');
+      await l('.layer-panel .panel-close').click();
+      await l('.map-topbar .back-btn').click();
+      await l('.map-root').waitFor({ state: 'detached' });
+      console.log('PASS H5 map tiles, external overlay without tokens, survey selection, visibility after refresh and exit.');
+      await go('/pages/plant/record?type=1');
+      await untilText('试验样方');
+      await ctx.setOffline(true);
+      await page.reload();
+      await untilText('离线样方');
+      await untilText('试验样方');
+      await screen('h5-offline-plot');
+      await go('/pages/index/index');
+      await untilText('继续采集');
+      await untilText('测试机构');
+      await untilText('离线资料已缓存 1/5 组');
+      await screen('h5-offline-home');
+      await ctx.setOffline(false);
+      console.log('PASS complete plot snapshot on normal visit, offline institution and readiness.');
       assert.deepEqual(errors, []);
       assert.deepEqual(unknown, []);
       console.log('PASS isolated browser UI, all requests intercepted');

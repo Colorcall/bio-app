@@ -27,15 +27,22 @@
     <view v-for="item in fieldDrafts.slice(0, 3)" :key="item.id" class="field-card draft-row" @click="resumeField(item)">
       <view class="draft-icon"><uni-icons type="compose" size="25" color="#3b704e" /></view>
       <view class="row-content"><text class="row-title">{{ item.label }}</text>
-        <text class="field-caption">{{ item.hint || '本机草稿' }}{{ item.hasPhoto ? ' · 含照片' : '' }}{{ item.awaitingReceipt ? ' · 待核对' : '' }}</text>
+        <text class="field-caption">{{ item.hint || '本机草稿' }}{{ item.missingMedia ? ' · 附件缺失' : item.hasPhoto ? ' · 含照片' : '' }}{{ item.awaitingReceipt ? ' · 待核对' : '' }}</text>
         <text class="recent-time">{{ formatDate(item.updated) }}</text>
       </view><uni-icons type="right" size="15" color="#839482" />
     </view>
     <view v-if="legacyDrafts.length || fieldDrafts.length > 3" class="field-card draft-row" @click="openOffline">查看同步中心的全部草稿 ›</view>
     <view v-for="draft in drafts" :key="draft.key" class="field-card draft-row" @click="resumeDraft(draft)"><image v-if="draft.form.samplePhoto && !failedDraftPhotos[draft.key]" class="draft-photo" :src="draft.form.samplePhoto" mode="aspectFill" @error="failedDraftPhotos[draft.key] = true" /><view v-else class="draft-icon"><uni-icons type="compose" size="25" color="#3b704e" /></view><view class="row-content"><text class="draft-label">本地草稿 · {{ plantType(draft.type) }}</text><text class="row-title">{{ plantType(draft.type) }}调查</text><text class="field-caption">{{ draft.quadrat?.name || '尚未选择样方' }}</text><text class="recent-time">{{ formatDate(draft.updatedAt) }}</text></view><uni-icons type="right" size="15" color="#839482" /></view>
     <view class="field-section-head"><text class="field-heading">数据同步</text><text class="field-link" @click="openOffline">同步中心 · 下载离线资料 ›</text></view>
+    <view v-if="references" class="field-card offline-check" @click="openOffline">
+      <text class="row-title">离线资料已缓存 {{ references.saved }}/{{ references.total }} 组 · {{ tenantName }}</text>
+      <text v-if="references.missing.length" class="field-caption">未下载 {{ references.missing.join('、') }}</text>
+      <text v-if="references.empty.length" class="field-caption">暂无数据 {{ references.empty.join('、') }}</text>
+      <text v-if="references.oldest" class="field-caption">最早更新于 {{ formatDate(references.oldest) }}，出发前请核对</text>
+    </view>
+    <view v-if="reconnectOwner === accountScope() && reconnectStatus && hasDeferred" class="field-caption" @click="openOffline">{{ reconnectStatus }}</view>
     <view class="field-card sync-panel"><view class="row-content"><text class="row-title">{{ offlineCount ? `${offlineCount} 条采集记录等待上传` : '本机暂无待上传记录' }}</text><text class="field-caption">{{ offlineCount ? '上传成功后进入管理端审核。' : '已提交记录的审核进度可在「我的提交」查看。' }}</text></view><button class="sync-action" :disabled="!online || !offlineCount || syncing" :loading="syncing" @click="$emit('sync')">{{ syncing ? '同步中' : '同步' }}</button></view>
-    <view v-if="showQueue && offlineCount" class="field-card queue-panel"><view v-for="item in offlineQueue" :key="item.localId" class="queue-row"><text class="row-title">{{ item.title }}</text><text class="field-caption">{{ item.subtitle }}</text><text class="field-status pending">待上传</text></view></view>
+    <view v-if="showQueue && offlineCount" class="field-card queue-panel"><view v-for="item in offlineQueue" :key="item.localId" class="queue-row"><text class="row-title">{{ item.title }}</text><text class="field-caption">{{ item.subtitle }}</text><text class="field-status pending">{{ item.awaitingReceipt ? '待核验' : item.syncOnReconnect ? '联网后同步' : '待上传' }}</text></view></view>
     <view class="field-section-head"><text class="field-heading">最近提交</text><text class="field-link" @click="openSubmissions()">查看全部 ›</text></view>
     <view class="field-card recent-panel">
       <view v-if="loading" class="field-empty">正在读取提交记录…</view>
@@ -45,7 +52,9 @@
   </view>
 </template>
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { reconnectOwner, reconnectStatus } from '@/utils/reconnect';
+import { referenceReadiness } from '@/utils/offline-reference';
+import { computed, ref, watch } from 'vue';
 import { appSubmissionApi, type MySubmission } from '@/api/app/submission';
 import { listSurveyDrafts } from '@/utils/survey-draft';
 import { listWork, type DraftInfo } from '@/utils/draft-db';
@@ -54,6 +63,8 @@ import { listPlantDrafts, type PlantDraft } from '@/utils/plant-draft';
 import type { OfflineRecord } from '@/utils/offline';
 const props = defineProps<{ tenantName: string; nickname?: string; online: boolean; offlineCount: number; offlineQueue: OfflineRecord[]; syncing: boolean; refreshKey: number }>();
 defineEmits<{ (event: 'tab', value: 'home' | 'species' | 'survey' | 'map' | 'my'): void; (event: 'sync'): void }>();
+const hasDeferred = computed(() => props.offlineQueue.some(item => item.syncOnReconnect));
+const references = ref<ReturnType<typeof referenceReadiness>>();
 const fieldDrafts = ref<DraftInfo[]>([]);
 const legacyDrafts = ref<ReturnType<typeof listSurveyDrafts>>([]);
 const drafts = ref<PlantDraft[]>([]), recent = ref<MySubmission[]>([]);
@@ -81,6 +92,7 @@ const load = async () => {
   const current = ++revision;
   const owner = accountScope();
   try {
+    references.value = owner ? referenceReadiness(owner) : undefined;
     drafts.value = listPlantDrafts();
     legacyDrafts.value = listSurveyDrafts();
     const rows = owner ? await listWork(owner) : [];
@@ -101,6 +113,8 @@ const load = async () => {
 watch(() => [props.refreshKey, props.online], load, { immediate: true });
 </script>
 <style scoped>
+.offline-check { margin-bottom: 16rpx; padding: 22rpx; }
+.offline-check text { display: block; line-height: 1.65; }
 .overview { padding: 28rpx 28rpx calc(180rpx + env(safe-area-inset-bottom)); background: #f7f8f4; }
 .overview-top { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; margin-bottom: 24rpx; }.overview-top>view:first-child { min-width: 0; }.institution { display: block; font-size: 27rpx; color: #344e3f; margin-top: 7rpx; overflow-wrap: anywhere; font-weight: 600; }.field-kicker { color: #7c897c; font-size: 19rpx; letter-spacing: 2rpx; }
 .connection { display: flex; align-items: center; gap: 9rpx; padding: 10rpx 16rpx; background: #ebf1e8; color: #38624a; font-size: 22rpx; border-radius: 999rpx; white-space: nowrap; }.connection-dot { width: 10rpx; height: 10rpx; background: #5a9860; border-radius: 50%; }.connection.offline { color: #986528; background: #f7eddd; }.offline .connection-dot { background: #be913d; }

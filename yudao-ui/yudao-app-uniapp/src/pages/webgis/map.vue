@@ -1,12 +1,12 @@
 <template>
   <view class="map-root">
     <!-- 顶部信息栏 -->
-    <view class="map-topbar">
+    <view class="map-topbar" :style="topInset">
       <view class="back-btn" @click="goBack">‹</view>
       <text class="topbar-title">野外调查地图</text>
       <view class="topbar-right">
         <view class="topbar-badge" v-if="mapSettingName">{{ mapSettingName }}</view>
-        <view class="topbar-btn" @click="locateUser">{{ locating ? '定位中…' : '定位' }}</view>
+        <view class="topbar-btn" @click="locateUser">{{ locating ? '取消定位' : '定位' }}</view>
       </view>
     </view>
 
@@ -16,7 +16,7 @@
         <text class="panel-title">图层管理</text>
         <text class="panel-close" @click="showLayerPanel = false">×</text>
       </view>
-      <!-- #ifndef APP-HARMONY -->
+      <!-- #ifdef H5 || APP-PLUS -->
       <view class="basemap-options">
         <view v-for="item in basemaps" :key="item.id" class="basemap-option" :class="{ selected: currentBasemap === item.id }" @click="switchBasemap(item.id)">{{ item.name }}</view>
       </view>
@@ -43,19 +43,22 @@
     </view>
 
     <!-- 地图容器 -->
-    <!-- #ifndef APP-HARMONY -->
+    <!-- #ifdef APP-PLUS -->
+    <NativeMapCanvas v-if="!loading" :key="canvasKey" :scene="scene" @event="onMapEvent" />
+    <!-- #endif -->
+    <!-- #ifdef H5 -->
     <view id="leaflet-map" class="map-canvas"></view>
     <!-- #endif -->
-    <!-- #ifdef APP-HARMONY -->
+    <!-- #ifdef APP-HARMONY || MP-WEIXIN -->
     <map
       class="map-canvas"
       :latitude="mapCenter.latitude"
       :longitude="mapCenter.longitude"
       :scale="mapCenter.scale"
-      :show-location="true"
+      :show-location="false"
     />
     <view class="harmony-map-tip">
-      <text>鸿蒙版使用系统地图，暂不支持叠加业务图层。</text>
+      <text>当前版本使用系统地图，暂不支持叠加业务图层。</text>
     </view>
     <!-- #endif -->
 
@@ -64,24 +67,24 @@
       <text class="fab-ic">图层</text>
     </view>
     <view class="fab-reset" @click="resetView">复位</view>
-    <!-- #ifndef APP-HARMONY -->
-    <SurveyMapRecords v-if="mapInstance" :map="mapInstance" :initial-kind="surveyKind" :record-id="surveyRecordId" />
+    <!-- #ifdef H5 || APP-PLUS -->
+    <SurveyMapRecords v-if="ready" ref="surveyPanel" @draw="drawSurvey" @focus="focusSurvey" :initial-kind="surveyKind" :record-id="surveyRecordId" />
     <!-- #endif -->
     <!-- #ifdef H5 -->
     <view class="fab-import" @click="openImport">导入</view>
     <!-- #endif -->
-    <view v-if="!loading && (mapError || configNotice || tileLoading)" class="map-notice" :class="{ 'is-error': mapError }">
-      <text>{{ mapError || (tileLoading ? '正在加载底图…' : configNotice) }}</text>
-      <text v-if="mapError" class="retry-action" @click="retryMap">重试</text>
+    <view v-if="!loading && (mapError || configNotice || tileLoading || reducedTiles)" class="map-notice" :class="{ 'is-error': mapError }">
+      <text>{{ mapError || (tileLoading ? '正在加载底图…' : reducedTiles ? '高清底图暂不可用，已放大显示可用底图。' : configNotice) }}</text>
+      <text v-if="mapError || reducedTiles" class="retry-action" @click="retryMap">重试</text>
     </view>
 
     <!-- 底部信息条 -->
     <view class="map-info">
       <template v-if="userLocation">
         <text class="info-txt">经度 {{ userLocation.lng.toFixed(6) }} · 纬度 {{ userLocation.lat.toFixed(6) }}</text>
-        <text class="info-detail">{{ coordinateSystem }}<template v-if="userLocation.accuracy"> · 精度约 {{ Math.round(userLocation.accuracy) }} 米</template></text>
+        <text class="info-detail">{{ coordinateSystem }} · {{ locationStatus }}</text>
       </template>
-      <text v-else class="info-txt">{{ locationError || '点击右上角「定位」，查看当前位置' }}</text>
+      <text v-else class="info-txt">{{ locationStatus || '点击右上角「定位」，查看当前位置' }}</text>
     </view>
 
     <view class="loading-mask" v-if="loading">
@@ -91,518 +94,246 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, nextTick, markRaw, onMounted, onBeforeUnmount } from 'vue';
-import { webgisApi } from '@/api/webgis/map';
+import { defineComponent, computed, ref, shallowRef, reactive, markRaw, nextTick, watch, onMounted, onBeforeUnmount } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
-import { buildAdminApiUrl } from '@/config';
-import { useAuthStore } from '@/store/auth';
+import { webgisApi } from '@/api/webgis/map';
+import { useFieldLocation } from '@/utils/field-location';
+import type { MapEvent, MapScene, SurveyDrawing } from '@/utils/map-view';
+import type { ManagedLayer } from '@/utils/map-overlay';
 // #ifdef H5
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { createMapView } from '@/utils/map-view';
 import LocalMapLayers from '@/components/LocalMapLayers.vue';
 // #endif
-
-// #ifndef APP-HARMONY
-import Leaflet from 'leaflet';
+// #ifdef APP-PLUS
+import NativeMapCanvas from '@/components/NativeMapCanvas.vue';
+// #endif
+// #ifdef APP-PLUS || H5
+import { prepareOverlay } from '@/utils/map-overlay';
 import SurveyMapRecords from '@/components/SurveyMapRecords.vue';
 import { surveyKinds } from '@/api/webgis/survey-records';
-import 'leaflet/dist/leaflet.css';
-
-/** Leaflet 随 App 一起打包，避免现场网络无法访问 CDN 时地图一直卡在加载状态。 */
-const loadLeaflet = async (): Promise<any> => Leaflet;
-
-/** 底图 URL 映射，与管理端 map-setting basemapType 对齐 */
-const buildBaseLayer = (L: any, basemapType?: string) => {
-  const type = (basemapType || 'streets').toLowerCase();
-  if (type.includes('satellite') || type.includes('image')) {
-    // Esri 世界影像（免 Key）
-    return L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      { maxZoom: 19, attribution: 'Tiles © Esri' }
-    );
-  }
-  if (type.includes('terrain') || type.includes('topo')) {
-    return L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
-      { maxZoom: 19, attribution: 'Tiles © Esri' }
-    );
-  }
-  // 默认街道图 OSM
-  return L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '© OpenStreetMap contributors'
-  });
-};
-
-/** 根据后端 Layer + 数据源，构造 leaflet 图层 */
-const buildOverlayLayer = async (L: any, ly: any, datasourceMap: Record<number, any>, onError: () => void) => {
-  const svc = (ly.serviceType || '').toLowerCase();
-  const provider = (ly.providerType || '').toLowerCase();
-  const ds = ly.datasourceId ? datasourceMap[ly.datasourceId] : null;
-  const baseUrl = (ly.url || (ds && ds.url) || '').replace(/\/$/, '');
-  const qualifiedName = ly.layerName?.includes(':') || !ly.workspace ? ly.layerName : `${ly.workspace}:${ly.layerName}`;
-  // 与管理端共用代理：手机不需要能直连 GeoServer，也不读取数据源密码。
-  if ((provider === 'geoserver' || ds?.type?.toLowerCase() === 'geoserver') && qualifiedName) {
-    if (svc === 'wms') {
-      const credential = await webgisApi.createTileTicket(ly.id, ly.datasourceId);
-      const overlay = L.tileLayer.wms(buildAdminApiUrl('/webgis/geoserver/wms'), {
-        layers: qualifiedName, layerId: ly.id, datasourceId: ly.datasourceId,
-        ticket: credential.ticket, format: 'image/png', transparent: true,
-        version: '1.1.0', uppercase: true, crs: L.CRS.EPSG3857
-      });
-      let closed = false;
-      let timer: ReturnType<typeof setTimeout>;
-      const schedule = (seconds: number) => {
-        timer = setTimeout(async () => {
-          try {
-            const next = await webgisApi.createTileTicket(ly.id, ly.datasourceId);
-            if (closed) return;
-            overlay.setParams({ ticket: next.ticket });
-            schedule(next.expiresInSeconds);
-          } catch {
-            if (!closed) { onError(); schedule(30); }
-          }
-        }, Math.max(5, Number(seconds || 60) * 0.8) * 1000);
-      };
-      overlay._dispose = () => { closed = true; clearTimeout(timer); };
-      schedule(credential.expiresInSeconds);
-      return overlay;
-    }
-    if (svc === 'wfs') {
-      const auth = useAuthStore();
-      const headers: Record<string, string> = {};
-      if (auth.token) headers.Authorization = `Bearer ${auth.token}`;
-      if (auth.tenantId) headers['tenant-id'] = String(auth.tenantId);
-      const params = `service=WFS&version=1.0.0&request=GetFeature&typeName=${encodeURIComponent(qualifiedName)}&outputFormat=application%2Fjson&srsName=EPSG%3A4326&layerId=${ly.id}${ly.datasourceId ? `&datasourceId=${ly.datasourceId}` : ''}`;
-      const response = await fetch(`${buildAdminApiUrl('/webgis/geoserver/wfs')}?${params}`, { headers });
-      if (!response.ok) throw new Error('地图数据请求失败');
-      const data = await response.json();
-      if (!data.type || data.code) throw new Error('地图服务未返回空间数据');
-      return L.geoJSON(data);
-    }
-  }
-  if (!baseUrl) return null;
-
-  try {
-    // WMS 图层：GeoServer/ArcGIS Server 均支持
-    if (svc === 'wms') {
-      if (!ly.layerName) return null;
-      const wmsUrl = provider === 'geoserver' && !baseUrl.endsWith('/wms')
-        ? `${baseUrl}/wms`
-        : baseUrl;
-      return L.tileLayer.wms(wmsUrl, {
-        layers: qualifiedName,
-        format: 'image/png',
-        transparent: true,
-        version: '1.1.1'
-      });
-    }
-    // ArcGIS FeatureServer 矢量图层
-    if (provider.includes('arcgis') && baseUrl.toLowerCase().includes('featureserver')) {
-      const group = L.layerGroup();
-      const queryUrl = `${baseUrl}/query?where=1%3D1&outFields=*&returnGeometry=true&f=geojson`;
-      fetch(queryUrl)
-        .then((response) => {
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          return response.json();
-        })
-        .then((geojson) => L.geoJSON(geojson).addTo(group))
-        .catch(onError);
-      return group;
-    }
-    // WMTS/Tile
-    if (svc === 'wmts' || svc === 'tile' || svc === 'rest') {
-      if (svc === 'wmts' && !baseUrl.includes('{z}')) return null;
-      const url = baseUrl.includes('{z}') ? baseUrl : `${baseUrl}/tile/{z}/{y}/{x}`;
-      return L.tileLayer(url, { maxZoom: 19 });
-    }
-    // GeoJSON / WFS 矢量图层
-    if (svc === 'geojson' || svc === 'vector' || svc === 'wfs') {
-      const group = L.layerGroup();
-      const typeName = qualifiedName;
-      const sourceUrl = svc === 'wfs'
-        ? `${baseUrl.endsWith('/wfs') ? baseUrl : `${baseUrl}/wfs`}?service=WFS&version=1.0.0&request=GetFeature&typeName=${encodeURIComponent(typeName || '')}&outputFormat=application%2Fjson`
-        : baseUrl;
-      fetch(sourceUrl)
-        .then((response) => {
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          return response.json();
-        })
-        .then((geojson) => L.geoJSON(geojson).addTo(group))
-        .catch(onError);
-      return group;
-    }
-  } catch (e) {
-    console.warn('构造图层失败', ly.name, e);
-  }
-  return null;
-};
 // #endif
 
 export default defineComponent({
   name: 'WebgisMap',
   components: {
-    // #ifndef APP-HARMONY
-    SurveyMapRecords,
-    // #endif
     // #ifdef H5
-    LocalMapLayers
+    LocalMapLayers,
+    // #endif
+    // #ifdef APP-PLUS
+    NativeMapCanvas,
+    // #endif
+    // #ifdef APP-PLUS || H5
+    SurveyMapRecords,
     // #endif
   },
   setup() {
-    const mapInstance = ref<any>(null);
-    const localLayers = ref<any>(null);
-    let entryAction = '';
+    let topInset = {};
+    // #ifdef APP-PLUS
+    topInset = { paddingTop: (uni.getSystemInfoSync().statusBarHeight || 0) + 'px' };
+    // #endif
+    const mapInstance = shallowRef<any>(null);
+    const localLayers = ref<any>(null), surveyPanel = ref<any>(null);
     const surveyKind = ref(''), surveyRecordId = ref('');
-    onLoad((options) => {
+    let entryAction = '', disposed = false, revision = 0;
+    const nextRevision = () => ++revision;
+    const mapCenter = ref({ latitude: 39.9, longitude: 116.4, scale: 10 });
+    let defaultView = { ...mapCenter.value };
+    const userLocation = ref<MapScene['user']>(null);
+    const { locating, locate, status: locationStatus } = useFieldLocation();
+    let coordinateSystem = 'WGS84';
+    // #ifdef APP-HARMONY || MP-WEIXIN
+    coordinateSystem = 'GCJ-02';
+    // #endif
+    const mapSettingName = ref(''), mapError = ref(''), configNotice = ref(''), layerSyncError = ref('');
+    const loading = ref(true), loadingText = ref('正在准备地图…'), showLayerPanel = ref(false);
+    const refreshingLayers = ref(false), tileLoading = ref(false), reducedTiles = ref(false);
+    const layers = ref<ManagedLayer[]>([]);
+    const basemaps = [{ id: 'streets', name: '街道' }, { id: 'satellite', name: '影像' }, { id: 'terrain', name: '地形' }];
+    const currentBasemap = ref('streets');
+    const baseVersion = ref(0);
+    const view = ref<MapScene['view']>({ points: [[39.9, 116.4]], zoom: 10, version: 0 });
+    const surveys = shallowRef<MapScene['surveys']>({ items: [], visible: true, version: 0 });
+    const scene = computed<MapScene>(() => ({
+      base: { type: currentBasemap.value, version: baseVersion.value },
+      view: view.value, user: userLocation.value, surveys: surveys.value,
+      overlays: layers.value.flatMap(ly => ly.drawing ? [{ ...ly.drawing, visible: ly._visible }] : [])
+    }));
+
+    function drawSurvey(items: SurveyDrawing[], visible: boolean) {
+      surveys.value = { items, visible, version: nextRevision() };
+    }
+    function focusSurvey(points: [number, number][]) {
+      view.value = { points, version: nextRevision() };
+    }
+    function switchBasemap(type: string) {
+      currentBasemap.value = type;
+      baseVersion.value++;
+      mapError.value = '';
+    }
+    function resetView() {
+      if (localLayers.value?.fitAll()) return;
+      mapCenter.value = { ...defaultView };
+      view.value = { points: [[defaultView.latitude, defaultView.longitude]], zoom: defaultView.scale, version: nextRevision() };
+    }
+    const goBack = () => uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/index/index' }) });
+    const openImport = () => localLayers.value?.chooseFile();
+    const onLocalLayerFocus = () => { showLayerPanel.value = false; configNotice.value = ''; };
+    const locateUser = () => {
+      if (loading.value) return;
+      locate(fix => {
+        if (disposed) return;
+        userLocation.value = { lat: fix.latitude, lng: fix.longitude, accuracy: fix.accuracy };
+        mapCenter.value = { latitude: fix.latitude, longitude: fix.longitude, scale: 16 };
+        view.value = { points: [[fix.latitude, fix.longitude]], zoom: 16, version: nextRevision() };
+      }, userLocation.value, coordinateSystem === 'GCJ-02' ? 'gcj02' : 'wgs84');
+    };
+
+    let renderTimer: ReturnType<typeof setTimeout> | undefined;
+    const ready = ref(false);
+    const canvasKey = ref(0);
+    function onMapEvent(event: MapEvent) {
+      if (disposed) return;
+      if (event.type === 'ready' || event.type === 'error') {
+        clearTimeout(renderTimer);
+        ready.value = event.type === 'ready';
+        if (event.error) mapError.value = event.error;
+        tileLoading.value = false;
+      } else if (event.type === 'tiles') {
+        tileLoading.value = !!event.loading;
+        reducedTiles.value = !!event.reduced;
+        mapError.value = event.error || '';
+      } else if (event.type === 'overlay') {
+        const ly = layers.value.find(row => String(row.id) === event.id);
+        if (ly && ly._error !== (event.error || '')) ly._error = event.error || '';
+      } else if (event.type === 'select') surveyPanel.value?.pick(event.id);
+    }
+
+    function onLayerToggle(ly: ManagedLayer, event: any) {
+      if (!ly._unsupported) ly._visible = !!event.detail.value;
+    }
+    async function installManagedLayers(list: any[], sources: any[]) {
+      const ds = new Map(sources.map(s => [s.id, s]));
+      const previous = new Map(layers.value.map(l => [l.id, l._visible]));
+      const sorted = [...list].sort((a, b) => (a.sort ?? a.order ?? 0) - (b.sort ?? b.order ?? 0));
+      const next = await Promise.all(sorted.map(async info => {
+        const layer = reactive<ManagedLayer>({
+          id: info.id, name: info.name, serviceType: info.serviceType, providerType: info.providerType,
+          _visible: previous.get(info.id) ?? (info.visible !== false && info.visible !== 0),
+          _unsupported: false, _error: ''
+        });
+        // #ifdef APP-PLUS || H5
+        try {
+          const d = await prepareOverlay(layer, info, ds.get(info.datasourceId), nextRevision);
+          if (d) layer.drawing = markRaw(d);
+          else layer._error = '服务地址缺失或图层类型暂不支持';
+        } catch { layer._error = '图层加载失败，请检查地图服务后刷新重试'; }
+        // #endif
+        // #ifdef APP-HARMONY || MP-WEIXIN
+        layer._error = '系统地图暂不支持此图层';
+        // #endif
+        if (!layer.drawing) { layer._visible = false; layer._unsupported = true; }
+        return layer;
+      }));
+      if (disposed) { next.forEach(l => l.dispose?.()); return; }
+      layers.value.forEach(l => l.dispose?.());
+      layers.value = next;
+    }
+    async function refreshManagedLayers() {
+      if (refreshingLayers.value || disposed) return;
+      refreshingLayers.value = true;
+      try {
+        const [list, sources] = await Promise.all([webgisApi.getLayerList(), webgisApi.getDatasourceList()]);
+        if (!Array.isArray(list) || !Array.isArray(sources)) throw new Error('图层格式错误');
+        if (!disposed) await installManagedLayers(list, sources);
+        layerSyncError.value = '';
+      } catch {
+        layerSyncError.value = '同步失败，已保留当前图层。请检查登录状态和网络后重试。';
+      } finally { refreshingLayers.value = false; }
+    }
+    function valid(value: any, min: number, max: number, fallback: number) {
+      const n = Number(value);
+      return value !== null && value !== '' && Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+    }
+    // #ifdef H5
+    let browser: ReturnType<typeof createMapView> | undefined;
+    watch(scene, value => browser?.update(value));
+    // #endif
+    function startCanvas() {
+      clearTimeout(renderTimer);
+      mapError.value = '';
+      // #ifdef APP-PLUS
+      canvasKey.value++;
+      renderTimer = setTimeout(() => {
+        if (!disposed && !ready.value) onMapEvent({ type: 'error', error: '地图加载超时，可以重试或返回继续采集。' });
+      }, 12000);
+      // #endif
+      // #ifdef H5
+      try {
+        browser?.dispose();
+        browser = createMapView(L, document.getElementById('leaflet-map')!, onMapEvent);
+        browser.update(scene.value);
+        mapInstance.value = browser.map;
+        onMapEvent({ type: 'ready' });
+        nextTick(() => browser?.map.invalidateSize());
+      } catch { onMapEvent({ type: 'error', error: '地图加载失败，请重试。' }); }
+      // #endif
+    }
+    function retryMap() {
+      if (ready.value) switchBasemap(currentBasemap.value);
+      else startCanvas();
+    }
+    async function initMap() {
+      try {
+        const setting = await webgisApi.getDefaultMapSetting();
+        if (disposed) return;
+        if (!setting) configNotice.value = '未设置调查区域，当前显示默认视野。';
+        defaultView = {
+          latitude: valid(setting?.centerLatitude, -85, 85, 39.9),
+          longitude: valid(setting?.centerLongitude, -180, 180, 116.4),
+          scale: valid(setting?.zoomLevel, 1, 19, 10)
+        };
+        mapSettingName.value = setting?.name || '默认视野';
+        const type = String(setting?.basemapType || '').toLowerCase();
+        switchBasemap(/satellite|image/.test(type) ? 'satellite' : /terrain|topo/.test(type) ? 'terrain' : 'streets');
+      } catch { configNotice.value = '地图配置未能同步，显示默认视野。'; }
+      if (disposed) return;
+      resetView();
+      loading.value = false;
+      startCanvas();
+      void refreshManagedLayers();
+      await nextTick();
+      if (disposed) return;
+      if (entryAction === 'import') openImport();
+      if (entryAction === 'layers') showLayerPanel.value = true;
+      if (entryAction === 'locate') locateUser();
+    }
+    onLoad(options => {
       entryAction = options?.action || '';
-      // #ifndef APP-HARMONY
+      // #ifdef H5 || APP-PLUS
       const kind = String(options?.surveyKind || '');
       if (surveyKinds.some(item => item.id === kind)) {
         surveyKind.value = kind; surveyRecordId.value = String(options?.recordId || '');
       }
       // #endif
     });
-    const openImport = () => { localLayers.value?.chooseFile(); };
-    const onLocalLayerFocus = () => { showLayerPanel.value = false; configNotice.value = ''; };
-    const loading = ref(true);
-    const loadingText = ref('加载地图中...');
-    const layers = ref<any[]>([]);
-    const refreshingLayers = ref(false);
-    const layerSyncError = ref('');
-    const showLayerPanel = ref(false);
-    const mapSettingName = ref('');
-    const mapError = ref('');
-    const configNotice = ref('');
-    const tileLoading = ref(false);
-    const locating = ref(false);
-    const locationError = ref('');
-    const currentBasemap = ref('streets');
-    const basemaps = [{ id: 'streets', name: '街道' }, { id: 'satellite', name: '影像' }, { id: 'terrain', name: '地形' }];
-    let coordinateSystem = 'WGS84';
-    // #ifdef APP-HARMONY
-    coordinateSystem = 'GCJ-02';
-    // #endif
-    const userLocation = ref<{ lat: number; lng: number; accuracy?: number } | null>(null);
-    const mapCenter = ref({ latitude: 39.9, longitude: 116.4, scale: 10 });
-
-    let leafletMap: any = null;
-    let userMarker: any = null;
-    let accuracyCircle: any = null;
-    let L: any = null;
-    let baseLayer: any = null;
-    let tileTimer: ReturnType<typeof setTimeout> | undefined;
-    let disposed = false;
-    let defaultView = { latitude: 39.9, longitude: 116.4, scale: 10 };
-    const validNumber = (value: any, min: number, max: number, fallback: number) => {
-      if (value === null || value === undefined || value === '') return fallback;
-      const number = Number(value);
-      return Number.isFinite(number) && number >= min && number <= max ? number : fallback;
-    };
-    const switchBasemap = (type: string) => {
-      // #ifndef APP-HARMONY
-      if (!leafletMap || !L) return;
-      clearTimeout(tileTimer);
-      // Leaflet 的 remove 事件负责解绑地图监听，必须先移除再清理事件。
-      if (baseLayer) { leafletMap.removeLayer(baseLayer); baseLayer.off(); }
-      currentBasemap.value = type;
-      mapError.value = '';
-      tileLoading.value = true;
-      let loaded = 0;
-      let failed = 0;
-      baseLayer = buildBaseLayer(L, type);
-      baseLayer.on('loading', () => {
-        loaded = 0;
-        failed = 0;
-        tileLoading.value = true;
-        clearTimeout(tileTimer);
-        tileTimer = setTimeout(() => {
-          tileLoading.value = false;
-          mapError.value = '底图加载超时，请检查网络、重试或切换底图。';
-        }, 15000);
-      });
-      baseLayer.on('tileload', () => { loaded++; });
-      baseLayer.on('tileerror', () => { failed++; });
-      baseLayer.on('load', () => {
-        clearTimeout(tileTimer);
-        tileLoading.value = false;
-        mapError.value = failed > 0 ? (loaded ? '部分地图未能加载，请重试或切换底图。' : '底图加载失败，请检查网络、重试或切换底图。') : '';
-      });
-      baseLayer.addTo(leafletMap);
-      // #endif
-    };
-    const resetView = () => {
-      if (localLayers.value?.fitAll()) return;
-      mapCenter.value = { ...defaultView };
-      leafletMap?.setView([defaultView.latitude, defaultView.longitude], defaultView.scale);
-    };
-    const goBack = () => {
-      uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/index/index' }) });
-    };
-    const retryMap = () => {
-      if (leafletMap) switchBasemap(currentBasemap.value);
-      else initMap();
-    };
-
-    const releaseManagedLayer = (ly: any) => {
-      ly._leaflet?._dispose?.();
-      if (ly._leaflet && leafletMap?.hasLayer(ly._leaflet)) leafletMap.removeLayer(ly._leaflet);
-      ly._leaflet?.off();
-    };
-
-    const installManagedLayers = async (list: any[], dsList: any[]) => {
-      // 仅替换后台图层，保留用户本地导入、当前位置、底图和当前视野。
-      const dsMap: Record<number, any> = {};
-      dsList.forEach((d: any) => { dsMap[d.id] = d; });
-      const visible = new Map(layers.value.map((ly: any) => [ly.id, ly._visible]));
-      const next = [...list].sort((a, b) => (a.sort ?? a.order ?? 0) - (b.sort ?? b.order ?? 0))
-        .map(ly => ({ ...ly, _leaflet: null as any, _visible: false, _error: '', _unsupported: false }));
-      await Promise.all(next.map(async ly => {
-        const onError = () => { if (!disposed) ly._error = '图层加载失败，请检查地图服务后刷新重试'; };
-        // #ifdef APP-HARMONY
-        ly._unsupported = true;
-        ly._error = '系统地图暂不支持此图层';
-        // #endif
-        // #ifndef APP-HARMONY
-        try {
-          const overlay = await buildOverlayLayer(L, ly, dsMap, onError);
-          ly._unsupported = !overlay;
-          ly._error = overlay ? '' : '服务地址缺失或图层类型暂不支持';
-          ly._leaflet = overlay ? markRaw(overlay) : null;
-          ly._visible = !!overlay && (visible.has(ly.id) ? !!visible.get(ly.id) : ly.visible !== false && ly.visible !== 0);
-          overlay?.on('tileerror', onError);
-          overlay?.on('tileload', () => { if (!disposed) ly._error = ''; });
-        } catch { ly._unsupported = true; onError(); }
-        // #endif
-      }));
-      if (disposed) { next.forEach(releaseManagedLayer); return; }
-      layers.value.forEach(releaseManagedLayer);
-      layers.value = next;
-      next.forEach(ly => { if (ly._visible) ly._leaflet.addTo(leafletMap); });
-    };
-
-    const refreshManagedLayers = async () => {
-      if (refreshingLayers.value || loading.value || disposed) return;
-      refreshingLayers.value = true;
-      layerSyncError.value = '';
-      try {
-        const [list, sources] = await Promise.all([webgisApi.getLayerList(), webgisApi.getDatasourceList()]);
-        if (!disposed) await installManagedLayers(Array.isArray(list) ? list : [], Array.isArray(sources) ? sources : []);
-      } catch {
-        layerSyncError.value = '同步失败，已保留当前图层。请检查登录状态和网络后重试。';
-      } finally { refreshingLayers.value = false; }
-    };
-
-    const initMap = async () => {
-      loading.value = true;
-      mapError.value = '';
-      configNotice.value = '';
-      try {
-        loadingText.value = '正在同步地图配置…';
-        const results = await Promise.allSettled([
-          webgisApi.getDefaultMapSetting(), webgisApi.getLayerList(), webgisApi.getDatasourceList()
-        ]);
-        if (disposed) return;
-        const [defaultSetting, layerList, dsList] = results.map(result => result.status === 'fulfilled' ? result.value : null);
-        const configFailed = results.some(result => result.status === 'rejected');
-        layerSyncError.value = results[1].status === 'rejected' || results[2].status === 'rejected' ? '管理端图层同步失败，请点击刷新重试。' : '';
-        configNotice.value = configFailed ? '部分地图配置同步失败，请重新进入页面重试。' : (!defaultSetting ? '尚未设置调查区域，当前显示默认视野。可点击定位。' : '');
-        defaultView = {
-          latitude: validNumber(defaultSetting?.centerLatitude, -85, 85, 39.9),
-          longitude: validNumber(defaultSetting?.centerLongitude, -180, 180, 116.4),
-          scale: validNumber(defaultSetting?.zoomLevel, 1, 19, 10)
-        };
-        mapCenter.value = { ...defaultView };
-        mapSettingName.value = defaultSetting?.name || '默认视野';
-        // #ifdef APP-HARMONY
-        {
-          layers.value = (Array.isArray(layerList) ? layerList : []).map((ly: any) => ({
-            ...ly,
-            _visible: false,
-            _unsupported: true,
-            _error: '系统地图暂不支持此图层'
-          }));
-          loading.value = false;
-          return;
-        }
-        // #endif
-
-        // #ifndef APP-HARMONY
-        {
-          loadingText.value = '加载 Leaflet 库...';
-          L = await loadLeaflet();
-          if (disposed) return;
-        const center: [number, number] = [defaultView.latitude, defaultView.longitude];
-        const zoom = defaultView.scale;
-        if (leafletMap) leafletMap.remove();
-
-        leafletMap = L.map('leaflet-map', {
-          center,
-          zoom,
-          zoomControl: true,
-          zoomAnimation: false,
-          attributionControl: true
-        });
-        leafletMap.zoomControl.setPosition('bottomleft');
-        mapInstance.value = markRaw(leafletMap);
-        L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(leafletMap);
-
-        // 底图
-        const basemapType = String(defaultSetting?.basemapType || 'streets').toLowerCase();
-        switchBasemap(/satellite|image/.test(basemapType) ? 'satellite' : /terrain|topo/.test(basemapType) ? 'terrain' : 'streets');
-
-        await installManagedLayers(Array.isArray(layerList) ? layerList : [], Array.isArray(dsList) ? dsList : []);
-
-        loading.value = false;
-        await nextTick();
-        if (!disposed) leafletMap.invalidateSize();
-        if (!disposed) {
-          if (entryAction === 'import') openImport();
-          else if (entryAction === 'layers') showLayerPanel.value = true;
-          else if (entryAction === 'locate') locateUser();
-          entryAction = '';
-        }
-        }
-        // #endif
-      } catch (e: any) {
-        console.error(e);
-        mapError.value = '地图初始化失败，请点击重试。';
-        if (leafletMap) { leafletMap.remove(); leafletMap = null; }
-        mapInstance.value = null;
-      } finally {
-        loading.value = false;
-      }
-    };
-
-    /** 图层显隐切换 */
-    const toggleLayer = (ly: any, visible: boolean) => {
-      if (ly._unsupported) return;
-      // #ifdef APP-HARMONY
-      return;
-      // #endif
-      // #ifndef APP-HARMONY
-      if (!ly._leaflet || !leafletMap) return;
-      ly._visible = visible;
-      if (visible) ly._leaflet.addTo(leafletMap);
-      else leafletMap.removeLayer(ly._leaflet);
-      // #endif
-    };
-
-    const onLayerToggle = (ly: any, event: any) => {
-      toggleLayer(ly, !!event.detail.value);
-    };
-
-    /** 定位用户当前位置 */
-    const locateUser = () => {
-      if (locating.value || loading.value) return;
-      locating.value = true;
-      locationError.value = '';
-      // #ifdef APP-HARMONY
-      uniLocationFallback();
-      return;
-      // #endif
-
-      // #ifndef APP-HARMONY
-      if (!leafletMap || !L) { locating.value = false; return; }
-      // H5 优先使用 navigator.geolocation（WGS84），其他端用 uni.getLocation
-      // @ts-ignore
-      if (typeof navigator !== 'undefined' && navigator.geolocation) {
-        // @ts-ignore
-        navigator.geolocation.getCurrentPosition(
-          (pos: any) => {
-            const { latitude, longitude, accuracy } = pos.coords;
-            renderUserLocation(latitude, longitude, accuracy);
-          },
-          (err: any) => {
-            reportLocationError(err.code === 1 ? '未获得定位权限，请在浏览器设置中允许位置访问后重试。' : err.code === 3 ? '定位超时，请到信号较好的位置重试。' : '暂时无法获取位置，请检查设备定位服务。');
-          },
-          { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
-        );
-      } else {
-        uniLocationFallback();
-      }
-      // #endif
-    };
-
-    const uniLocationFallback = () => {
-      let locationType: 'wgs84' | 'gcj02' = 'wgs84';
-      // #ifdef APP-HARMONY
-      locationType = 'gcj02';
-      // #endif
-      uni.getLocation({
-        type: locationType,
-        success: (res: any) => renderUserLocation(res.latitude, res.longitude, res.accuracy),
-        fail: () => reportLocationError('定位失败，请检查位置权限和设备定位服务后重试。')
-      });
-    };
-    const reportLocationError = (message: string) => {
-      if (disposed) return;
-      locating.value = false;
-      locationError.value = message;
-      uni.showToast({ title: message, icon: 'none' });
-    };
-
-    /** 在地图上绘制用户位置 marker + 精度圈 */
-    const renderUserLocation = (lat: number, lng: number, accuracy?: number) => {
-      if (disposed) return;
-      locating.value = false;
-      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-        reportLocationError('设备返回了无效的位置，请重新定位。');
-        return;
-      }
-      accuracy = Number.isFinite(accuracy) && accuracy! >= 0 ? accuracy : undefined;
-      userLocation.value = { lat, lng, accuracy };
-      // #ifdef APP-HARMONY
-      mapCenter.value = { latitude: lat, longitude: lng, scale: 16 };
-      return;
-      // #endif
-
-      // #ifndef APP-HARMONY
-      if (!leafletMap || !L) return;
-      if (userMarker) leafletMap.removeLayer(userMarker);
-      if (accuracyCircle) leafletMap.removeLayer(accuracyCircle);
-
-      const html = `<div style="box-sizing:border-box;width:20px;height:20px;background:#2878ed;border:3px solid #fff;border-radius:50%;box-shadow:0 0 8px #2878ed80;"></div>`;
-      const icon = L.divIcon({ html, className: 'user-loc-icon', iconSize: [20, 20], iconAnchor: [10, 10] });
-      userMarker = L.marker([lat, lng], { icon, zIndexOffset: 1000 }).addTo(leafletMap);
-      userMarker.bindPopup('📍 我的位置<br>' + lat.toFixed(6) + ', ' + lng.toFixed(6));
-
-      const accuracyRadius = accuracy ?? 0;
-      if (accuracyRadius > 0) {
-        accuracyCircle = L.circle([lat, lng], {
-          radius: accuracyRadius,
-          color: '#4285F4',
-          weight: 1,
-          fillColor: '#4285F4',
-          fillOpacity: 0.12
-        }).addTo(leafletMap);
-      }
-      leafletMap.setView([lat, lng], Math.max(leafletMap.getZoom(), 15), { animate: false });
-      // #endif
-    };
-
-    onMounted(() => {
-      nextTick(initMap);
-    });
-
+    onMounted(() => { nextTick(initMap); });
     onBeforeUnmount(() => {
       disposed = true;
-      clearTimeout(tileTimer);
-      layers.value.forEach(releaseManagedLayer);
-      // #ifndef APP-HARMONY
-      if (leafletMap) {
-        leafletMap.remove();
-        leafletMap = null;
-      }
-      baseLayer?.off();
+      clearTimeout(renderTimer);
+      layers.value.forEach(l => l.dispose?.());
+      // #ifdef H5
+      browser?.dispose();
       // #endif
     });
-
     return {
-      loading, loadingText, layers, showLayerPanel, mapSettingName, userLocation,
-      refreshingLayers, layerSyncError, refreshManagedLayers,
-      mapCenter, onLayerToggle, locateUser,
-      locating, locationError, coordinateSystem, mapError, configNotice, tileLoading,
-      basemaps, currentBasemap, switchBasemap, resetView, retryMap, goBack,
-      mapInstance, localLayers, openImport, onLocalLayerFocus, surveyKind, surveyRecordId
+      topInset, loading, loadingText, layers, showLayerPanel, mapSettingName, userLocation,
+      refreshingLayers, layerSyncError, refreshManagedLayers, mapCenter, onLayerToggle, locateUser,
+      locating, locationStatus, coordinateSystem, mapError, configNotice, tileLoading, reducedTiles,
+      basemaps, currentBasemap, switchBasemap, resetView, retryMap, goBack, ready, canvasKey,
+      mapInstance, localLayers, openImport, onLocalLayerFocus, surveyKind, surveyRecordId,
+      scene, onMapEvent, surveyPanel, drawSurvey, focusSurvey
     };
   }
 });
@@ -615,7 +346,8 @@ export default defineComponent({
 
 .map-topbar {
   position: absolute; top: 0; left: 0; right: 0; z-index: 1000;
-  height: 96rpx; padding: env(safe-area-inset-top, 0px) 24rpx 0;
+  box-sizing: content-box; height: 96rpx; padding: var(--status-bar-height, 0px) 24rpx 0;
+  /* WebView 74 supports var() and env(), but not CSS max(). */
   display: flex; align-items: center; justify-content: space-between;
   background: linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.9) 100%);
   box-shadow: 0 2rpx 8rpx rgba(0,0,0,0.06);
@@ -632,7 +364,7 @@ export default defineComponent({
 }
 .topbar-btn:active { opacity: 0.85; }
 .topbar-btn { white-space: nowrap; }
-.map-notice { position: absolute; top: calc(116rpx + env(safe-area-inset-top, 0px)); left: 24rpx; right: 24rpx; z-index: 998; background: rgba(255,255,255,.96); border: 1px solid #dbe8df; border-radius: 16rpx; padding: 16rpx 22rpx; font-size: 23rpx; color: #52655a; display: flex; align-items: center; gap: 20rpx; box-shadow: 0 4rpx 16rpx #1638250d; }
+.map-notice { position: absolute; top: calc(116rpx + var(--status-bar-height, 0px)); left: 24rpx; right: 24rpx; z-index: 998; background: rgba(255,255,255,.96); border: 1px solid #dbe8df; border-radius: 16rpx; padding: 16rpx 22rpx; font-size: 23rpx; color: #52655a; display: flex; align-items: center; gap: 20rpx; box-shadow: 0 4rpx 16rpx #1638250d; }
 .map-notice.is-error { background: #fff8ec; color: #935414; border-color: #f3dfbd; }
 .retry-action { color: #236344; font-weight: 700; white-space: nowrap; padding: 10rpx; margin-left: auto; }
 .basemap-options { display: flex; gap: 12rpx; padding: 24rpx; }
@@ -647,7 +379,7 @@ export default defineComponent({
 .map-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
 
 .harmony-map-tip {
-  position: absolute; left: 30rpx; right: 30rpx; top: calc(244rpx + env(safe-area-inset-top, 0px)); z-index: 998;
+  position: absolute; left: 30rpx; right: 30rpx; top: calc(244rpx + var(--status-bar-height, 0px)); z-index: 998;
   padding: 14rpx 20rpx; border-radius: 14rpx;
   background: rgba(255,255,255,0.92); color: #475569;
   font-size: 22rpx; line-height: 1.45;
@@ -666,7 +398,7 @@ export default defineComponent({
 .fab-ic { line-height: 1; }
 
 .layer-panel {
-  position: absolute; right: 24rpx; top: calc(116rpx + env(safe-area-inset-top, 0px)); z-index: 1001;
+  position: absolute; right: 24rpx; top: calc(116rpx + var(--status-bar-height, 0px)); z-index: 1001;
   width: 600rpx; max-width: calc(100vw - 48rpx); max-height: 75vh;
   background: #fff; border-radius: 20rpx;
   box-shadow: 0 8rpx 30rpx rgba(0,0,0,0.15);
@@ -699,7 +431,7 @@ export default defineComponent({
 .info-txt { color: #fff; }
 .info-detail { color: #c0d5c7; font-size: 20rpx; }
 
-.loading-mask {
+.loading-mask { pointer-events: none;
   position: absolute; top: 0; left: 0; right: 0; bottom: 0;
   background: rgba(255,255,255,0.9); z-index: 2000;
   display: flex; align-items: center; justify-content: center;

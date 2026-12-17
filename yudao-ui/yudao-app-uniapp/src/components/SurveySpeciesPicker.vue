@@ -9,7 +9,7 @@
         <input v-model="keyword" placeholder="中文名、拉丁名或别名" confirm-type="search" @confirm="search()" />
         <button size="mini" @click="search()">搜索</button>
       </view>
-      <text class="picker-status" v-if="savedAt">离线名录 · {{ new Date(savedAt).toLocaleString() }}</text>
+      <text class="picker-status" v-if="savedAt">离线名录 · {{ formatFieldDate(savedAt) }}</text>
       <text class="picker-status" v-if="error">{{ error }}</text>
       <scroll-view scroll-y class="picker-list">
         <text v-if="!results.length && !error" class="picker-status">{{ busy ? '正在查找…' : '暂无匹配物种，可关闭后手工记录' }}</text>
@@ -25,6 +25,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatFieldDate } from '@/utils/field-date';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { searchSurveySpecies, type SpeciesOption } from '@/utils/offline-reference';
 

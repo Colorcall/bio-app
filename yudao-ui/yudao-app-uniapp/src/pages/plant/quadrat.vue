@@ -11,7 +11,7 @@
 
     <!-- 样方列表 -->
     <view v-if="referenceDate || referenceError || draftAvailable" class="local-reference">
-      <text v-if="referenceDate">离线资料 · {{ new Date(referenceDate).toLocaleDateString() }}</text>
+      <text v-if="referenceDate">离线资料 · {{ formatFieldDate(referenceDate) }}</text>
       <text v-if="referenceError" @click="fetchList">{{ referenceError }} · 重试</text>
       <button v-if="draftAvailable" size="mini" @click="restoreDraft">继续填写草稿</button>
     </view>
@@ -86,19 +86,19 @@
           </view>
           <view class="form-item">
             <text class="form-label">样方名称 *</text>
-            <view class="input-wrap"><input v-model="form.name" placeholder="如：北部乔木样方" /></view>
+            <view class="input-wrap"><FieldInput v-model="form.name" placeholder="如：北部乔木样方" /></view>
           </view>
           <view class="form-item">
             <text class="form-label">样方编码 *</text>
-            <view class="input-wrap"><input v-model="form.code" placeholder="如：QD-001" /></view>
+            <view class="input-wrap"><FieldInput v-model="form.code" placeholder="如：QD-001" /></view>
           </view>
           <view class="form-item">
             <text class="form-label">长度 (m) *</text>
-            <view class="input-wrap"><input type="digit" v-model="form.length" placeholder="如：20" /></view>
+            <view class="input-wrap"><FieldInput type="digit" v-model="form.length" placeholder="如：20" /></view>
           </view>
           <view class="form-item">
             <text class="form-label">宽度 (m) *</text>
-            <view class="input-wrap"><input type="digit" v-model="form.width" placeholder="如：20" /></view>
+            <view class="input-wrap"><FieldInput type="digit" v-model="form.width" placeholder="如：20" /></view>
           </view>
           <view class="form-item">
             <text class="form-label">面积 (㎡)</text>
@@ -106,7 +106,7 @@
           </view>
           <view class="form-item">
             <text class="form-label">描述</text>
-            <view class="input-wrap textarea-wrap"><textarea v-model="form.description" placeholder="样方位置/环境描述" /></view>
+            <view class="input-wrap textarea-wrap"><FieldInput multiline v-model="form.description" placeholder="样方位置/环境描述" /></view>
           </view>
         </view>
         <view class="modal-footer">
@@ -120,6 +120,8 @@
 </template>
 
 <script lang="ts">
+import { formatFieldDate } from '@/utils/field-date';
+import FieldInput from '@/components/FieldInput.vue';
 import FieldStatus from '@/components/FieldStatus.vue';
 import { siteReferences } from '@/utils/offline-reference';
 import { defineComponent, ref, computed, onMounted } from 'vue';
@@ -142,7 +144,7 @@ interface QuadratItem {
 
 export default defineComponent({
   name: 'PlantQuadrat',
-  components: { FieldStatus },
+  components: { FieldInput, FieldStatus },
   setup() {
     const loading = ref(false);
     const submitting = ref(false);
@@ -296,7 +298,7 @@ export default defineComponent({
       if (opts.newForm || opts.workId) showModal.value = true;
     });
 
-    return { work: draft.work, closeModal, standalone, sites, pickSite, loadSites, referenceDate, referenceError, fetchList, draftAvailable: draft.available,
+    return { formatFieldDate, work: draft.work, closeModal, standalone, sites, pickSite, loadSites, referenceDate, referenceError, fetchList, draftAvailable: draft.available,
       savingDraft: draft.saving, saveDraft: draft.save, restoreDraft: draft.restore, loading, submitting, showModal, list, searchQuery, filteredList, siteName, siteCode, form, computedArea, getTypeName, openModal, handleCreate };
   }
 });

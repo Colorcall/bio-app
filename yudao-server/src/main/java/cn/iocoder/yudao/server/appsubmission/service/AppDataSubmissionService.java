@@ -5,6 +5,7 @@ import cn.iocoder.yudao.server.appsubmission.controller.vo.*;
 
 public interface AppDataSubmissionService {
     Long create(AppDataSubmissionCreateReqVO reqVO, Long submitterId);
+    Long receipt(AppDataSubmissionCreateReqVO reqVO, Long submitterId);
     PageResult<AppDataSubmissionRespVO> getPage(AppDataSubmissionPageReqVO reqVO);
     AppDataSubmissionRespVO get(Long id);
     void review(AppDataSubmissionReviewReqVO reqVO, Long reviewerId);
