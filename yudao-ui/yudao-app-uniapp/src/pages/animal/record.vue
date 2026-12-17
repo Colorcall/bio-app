@@ -243,7 +243,7 @@ export default defineComponent({
       'fish': { title: '🐟 鱼类', bg: '/static/images/fish_bg.png' },
       'amphibian': { title: '🐸 两栖动物', bg: '/static/images/amphibian_bg.png' },
       'reptile': { title: '🦎 爬行动物', bg: '/static/images/amphibian_bg.png' },
-      'nest': { title: '🪺 鸟巢监测', bg: '/static/images/bird_bg.png' },
+      'nest': { title: '🐣 鸟巢监测', bg: '/static/images/bird_bg.png' },
       'epidemic': { title: '🛡️ 疫源疫病监测', bg: '/static/images/mammal_bg.png' }
     };
 
