@@ -9,4 +9,9 @@ interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
 
-declare const __FIELD_VERSION__: string;
+declare const __FIELD_BUILD__: Readonly<{
+  version: string;
+  code: string;
+  platform: string;
+  revision: string;
+}>;
