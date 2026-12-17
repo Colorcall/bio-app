@@ -1,6 +1,6 @@
 {
   "name": "yudao-app-uniapp",
-  "version": "1.0.0",
+  "version": "3.4.0",
   "description": "生物多样性监测管理系统移动端 App",
   "packageManager": "pnpm@11.19.0",
   "engines": {
