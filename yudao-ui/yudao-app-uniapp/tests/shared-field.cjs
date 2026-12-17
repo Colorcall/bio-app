@@ -82,6 +82,7 @@ const stubs = {
   vue: { ...vue, onMounted: (fn) => hooks.mount.push(fn), onBeforeUnmount: (fn) => hooks.close.push(fn) },
   '@dcloudio/uni-app': {
     onLoad: (fn) => hooks.load.push(fn),
+    onShow: () => {},
     onHide: (fn) => hooks.hide.push(fn),
     onBackPress: (fn) => hooks.back.push(fn),
     onUnload: (fn) => hooks.close.push(fn)
@@ -95,9 +96,19 @@ const stubs = {
         if (referenceError) throw Error('offline');
         return { list: [] };
       },
+      async receipt(data) {
+        assert.deepEqual(data, posts.find(r => r.clientRecordId === data.clientRecordId));
+        if (offline.error === 'changeOwner') login(45);
+        if (offline.error === 'conflict') throw Error('conflict');
+        if (offline.error === 'invalid') return null;
+        return offline.error === 'missing' ? 0 : 1234;
+      },
       async create(data) {
         posts.push(structuredClone(data));
         if (offline.error === 'lost') throw Error('no receipt');
+        if (offline.error === 'reject') {
+          throw Object.assign(new stubs['@/utils/request'].RequestBusinessError('validation'), { code: 400 });
+        }
         if (offline.error === 'invalid') return null;
         return posts.length + 100;
       }
@@ -376,11 +387,37 @@ async function failures() {
   assert.equal(payload.attachment, '/storage/equipment');
   assert(uploadPaths.every((file) => files.has(file)));
   console.log('PASS only media controls can save or upload files, including nested arrays and audio.');
+  // Native camera paths include a per-launch numeric suffix on Android.
+  assert(q.isLocalFile('http://tmp/record.jpg'));
+  assert(!q.isLocalFile('http://tmp.example.com/record.jpg'));
+  const tmp = '_doc/uniapp_temp_1797445834147/camera/1797445846856.jpg';
+  const plain = '_doc/uniapp_temp/album/test.jpg';
+  const saved = '_doc/uniapp_save/already.jpg';
+  const outside = '_doc/uniapp_temp_archive/do-not-move.jpg';
+  files.add(tmp);
+  files.add(plain);
+  const beforeCopies = offline.saves;
+  const checked = await q.persistentPayload({
+    note: { photo: tmp },
+    attachmentUrls: [tmp, saved, plain, outside],
+    remark: tmp
+  });
+  assert.equal(offline.saves, beforeCopies + 2, 'both native temp directory formats must be persisted exactly once');
+  assert.equal(checked.note.photo, checked.attachmentUrls[0]);
+  assert.notEqual(checked.note.photo, tmp);
+  assert.notEqual(checked.attachmentUrls[2], plain);
+  assert.equal(checked.attachmentUrls[1], saved);
+  assert.equal(checked.attachmentUrls[3], outside);
+  assert.equal(checked.remark, tmp);
+  assert(files.has(checked.note.photo) && files.has(checked.attachmentUrls[2]));
+  console.log('PASS timestamped and plain uni-app media saved once, stable files and text unchanged.');
   offline.up = false;
   const owner = accountScope();
   let p = await page(weather);
   const saves = offline.saves;
   p.vm.form.stationName = 'BEFORE';
+  assert([...db].some(([key, payload]) => key.startsWith('field_work_v2:' + owner + ':') &&
+    JSON.parse(payload).model.stationName === 'BEFORE'), 'input must reach durable native storage before a debounce timer');
   p.vm.work.note.photo = photo();
   await until(() => p.vm.work.status.includes('已存到手机'));
   const row = (await list())[0];
@@ -413,6 +450,21 @@ async function failures() {
   p.close();
   await pause(20);
   assert.equal((await stored()).model.stationName, 'LATEST-2');
+  const silent = await page(routeFor(row));
+  const setStorage = uni.setStorageSync;
+  try {
+    uni.setStorageSync = () => {};
+    silent.vm.form.stationName = 'EDIT-SILENT';
+    await until(() => silent.vm.work.failed);
+    assert.equal((await stored()).model.stationName, 'LATEST-2');
+  } finally {
+    uni.setStorageSync = setStorage;
+  }
+  await silent.vm.saveDraft();
+  assert.equal((await stored()).model.stationName, 'EDIT-SILENT');
+  assert(!silent.vm.work.failed);
+  silent.close();
+  console.log('PASS silent write failure detected, previous revision preserved, manual retry succeeds.');
   console.log(
     'PASS autosave, latest edit on hide, quota failure, retry, stale draft protection and photo reuse.'
   );
@@ -500,13 +552,38 @@ async function failures() {
   await q.syncDeferred(original, active);
   assert.equal((await q.syncOfflineRecords()).total, 0);
   assert.equal(posts.length, baseline + 2);
+  const rejectOnRetry = () => { throw Error('A matching receipt must not be posted again'); };
+  const count = posts.length;
   offline.error = 'invalid';
   assert.equal((await q.syncOfflineRecords([lost.localId])).failed, 1);
+  assert.equal(posts.length, count);
+  await assert.rejects(q.verifyReceipt(held, rejectOnRetry), /回执无效/);
+  offline.error = 'conflict';
+  await assert.rejects(q.verifyReceipt(held, rejectOnRetry), /conflict/);
+  login(45);
+  await assert.rejects(q.verifyReceipt(held), /登录账号|机构/);
+  login(43);
+  offline.error = 'changeOwner';
+  await assert.rejects(q.verifyReceipt(held));
+  login(43);
   assert((await find(lost)).awaitingReceipt);
   offline.error = '';
-  assert.equal((await q.syncOfflineRecords([lost.localId])).success, 1);
-  assert.deepEqual(posts.at(-1), posts.at(-3));
+  assert.deepEqual(await q.verifyReceipt(held, rejectOnRetry), { status: 'received', receipt: 1234 });
+  assert.equal(posts.length, count);
   assert.equal(await q.getOfflineCount(), 0);
+  await assert.rejects(q.verifyReceipt(held));
+  const missing = await q.addOfflineRecord(sample('NOT_RECEIVED'));
+  offline.error = 'lost';
+  await q.syncOfflineRecords([missing.localId]);
+  const unresolved = await find(missing);
+  offline.error = 'missing';
+  assert.equal((await q.verifyReceipt(unresolved, async () => false)).status, 'missing');
+  assert.equal(posts.length, count + 1);
+  assert((await find(missing)).awaitingReceipt);
+  assert.equal((await q.verifyReceipt(unresolved, async () => true)).status, 'retried');
+  assert.deepEqual(posts.at(-1), posts.at(-2));
+  assert.equal(await q.getOfflineCount(), 0);
+  offline.error = '';
   console.log(
     'PASS one-shot approval, cancellation, offline API, user changes, concurrent wakes, uncertain receipt and stable replay ID.'
   );
@@ -531,6 +608,79 @@ async function failures() {
   assert.equal(uploads.at(-1), oldPhoto);
   console.log('PASS a failed photo upload retains its source and does not send a partial record.');
 
+  const audioPhoto = await q.addOfflineRecord({
+    ...sample('MEDIA'), module: 'animal', apiType: 'bird',
+    payload: { attachmentUrls: photo(), recordingUrl: photo(), longitude: 111, latitude: 23,
+      fieldLocationProof: '卫星定位 · 约 9 米' }
+  });
+  const firstUpload = uploads.length;
+  offline.error = 'reject';
+  assert.equal((await q.syncOfflineRecords([audioPhoto.localId])).failed, 1);
+  const checkedOut = await find(audioPhoto);
+  assert.equal(checkedOut.awaitingReceipt, false);
+  assert.equal(checkedOut.attachmentsUploaded, 2);
+  assert.equal(q.localPreview(checkedOut, checkedOut.payload.attachmentUrls), audioPhoto.payload.attachmentUrls);
+  assert.equal(q.localPreview(checkedOut, checkedOut.payload.recordingUrl), audioPhoto.payload.recordingUrl);
+  assert(!JSON.stringify(posts.at(-1)).includes('_doc/'));
+  assert(!JSON.stringify(posts.at(-1)).includes('localPreviews'));
+  login(44);
+  assert.equal(q.localPreview(checkedOut, checkedOut.payload.attachmentUrls), '');
+  login(43);
+  await q.updateOfflineRecord(audioPhoto.localId, { ...checkedOut, payload: { ...checkedOut.payload, latitude: 24 } });
+  const edited = await find(audioPhoto);
+  assert(!edited.payload.fieldLocationProof);
+  assert.equal(q.localPreview(edited, edited.payload.attachmentUrls), audioPhoto.payload.attachmentUrls);
+  offline.error = '';
+  assert.equal((await q.syncOfflineRecords([audioPhoto.localId])).success, 1);
+  assert.equal(uploads.length, firstUpload + 2);
+  console.log('PASS offline image/audio after business rejection, scoped previews, no repeat upload, no copied proof.');
+
+  const deferred = await q.addOfflineRecord(sample('RESTORE_503'));
+  await q.scheduleOnce(deferred, true);
+  const reconnect = load('@/utils/reconnect');
+  const timeouts = new Map();
+  const originalSet = global.setTimeout, originalClear = global.clearTimeout;
+  let token = 0;
+  global.setTimeout = (cb, ms) => { timeouts.set(++token, { cb, ms }); return token; };
+  global.clearTimeout = key => timeouts.delete(key);
+  const tick = async (ms) => {
+    const entry = [...timeouts].find(([, t]) => t.ms === ms);
+    assert(entry, 'expected pending timer for ' + ms + 'ms');
+    timeouts.delete(entry[0]);
+    entry[1].cb();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  try {
+    referenceError = true;
+    reconnect.setForeground(true);
+    await tick(500);
+    assert(reconnect.reconnectStatus.value.includes('1/5'));
+    reconnect.setForeground(false);
+    assert.equal(timeouts.size, 0);
+    reconnect.setForeground(true);
+    await tick(500);
+    await tick(2000);
+    await tick(5000);
+    await tick(10000);
+    await tick(20000);
+    await tick(30000);
+    assert.equal(timeouts.size, 0);
+    assert((await find(deferred)).syncOnReconnect);
+    assert(reconnect.reconnectStatus.value.includes('暂停'));
+    reconnect.wake();
+    await tick(500);
+    referenceError = false;
+    await tick(2000);
+    assert.equal(await find(deferred), undefined);
+    assert.equal(posts.filter(row => row.clientRecordId === deferred.localId).length, 1);
+    assert.equal(timeouts.size, 0);
+  } finally {
+    reconnect.setForeground(false);
+    global.setTimeout = originalSet;
+    global.clearTimeout = originalClear;
+  }
+  console.log('PASS bounded reachability checks, pause in background, recovery without a second create.');
+
   const loc = load('@/utils/field-location');
   const valid = { longitude: 8, latitude: 7, accuracy: 5 };
   assert.throws(() => loc.validFieldFix({ ...valid, timestamp: 99 }, 100, 101));
@@ -538,12 +688,31 @@ async function failures() {
   assert.throws(() => loc.validFieldFix({ ...valid, timestamp: 105 }, 100, 101));
   assert.throws(() => loc.validFieldFix({ ...valid, latitude: 91 }, 100, 101));
   assert.equal(loc.validFieldFix({ ...valid, timestamp: 100 }, 100, 15100).latitude, 7);
+  const candidate = loc.candidateDetails({ ...valid, source: '网络定位' }, { longitude: 8, latitude: 6.99 });
+  for (const term of ['经度 8.000000', '纬度 7.000000', '网络定位', '历史位置', '1112 米', 'WGS84']) {
+    assert(candidate.includes(term), term);
+  }
+  const unknown = { ...valid, source: '系统定位', confirmed: true };
+  assert(loc.positionNote(valid, unknown).includes('时间未知'));
+  const present = loc.reviewPosition(valid, 'bird', { point: unknown });
+  assert(present.fieldLocationProof.includes('人工核对'));
+  assert(!loc.reviewPosition(valid, 'bird', { supplement: unknown }).fieldLocationProof);
+  assert(!loc.reviewPosition({ ...present, longitude: 9 }, 'bird', { point: unknown }).fieldLocationProof);
+  const trail = loc.reviewPosition({ gpsStartLon: '8.000000', gpsStartLat: '7.000000', gpsEndLon: '9', gpsEndLat: '7' },
+    'amphibian', { start: unknown, end: { ...unknown, longitude: 9 } });
+  assert(trail.fieldLocationProof.includes('起点') && trail.fieldLocationProof.includes('终点'));
+  assert.equal(loc.reviewPosition({ longitude: 9, latitude: 7 }, 'plant', { point: unknown }).fieldLocationProof, undefined);
+  console.log('PASS position candidate, distance, source, prior coordinates and independent start/end verification.');
   const gps = loc.useFieldLocation();
   let received = 0;
   offline.approve = false;
   gps.locate(() => received++);
   await fix.success(valid);
   assert.equal(received, 0);
+  gps.locate(() => received++);
+  await fix.success({ ...valid, timestamp: Date.now(), clockUncertain: true });
+  assert.equal(received, 0, 'conflicting device clocks require a decision');
+  assert(loc.candidateDetails({ ...valid, timestamp: Date.now(), clockUncertain: true }).includes('设备计时异常'));
   gps.locate(() => received++);
   const late = fix;
   gps.cancel();
@@ -558,10 +727,144 @@ async function failures() {
   );
 }
 
+async function audioTests() {
+  logout();
+  const handlers = {};
+  const device = {
+    onStop: f => handlers.stop = f,
+    onStart: f => handlers.start = f,
+    onError: f => handlers.error = f,
+    start() { handlers.start(); },
+    stop() { handlers.stop({ tempFilePath: photo() }); }
+  };
+  uni.getRecorderManager = () => device;
+  const route = paths.find(x => x.includes('method=acoustic'));
+  assert(route);
+  const p = await page(route + '&trial=1');
+  const row = p.vm.formData.subTables[0];
+  const press = () => p.vm.toggleRecordSub(row, 'recordingUrl');
+  press();
+  assert.equal(p.vm.recordLabel(row), '停止');
+  assert(!JSON.stringify(p.vm.formData).includes('_recording_'));
+  p.vm.removeSubRow(0);
+  assert.equal(p.vm.formData.subTables[0], row);
+  await p.vm.handleSubmit();
+  assert(p.vm.work.ready);
+  handlers.error();
+  assert.equal(p.vm.recordLabel(row), '录音');
+  assert(!row.recordingUrl);
+  press();
+  assert(p.h.back.some(fn => fn()));
+  await until(() => row.recordingUrl?.startsWith('_doc/saved-'));
+  const first = row.recordingUrl;
+  press();
+  handlers.error();
+  assert.equal(row.recordingUrl, first, 'an unsuccessful replacement retains the first file');
+  press();
+  for (const hide of p.h.hide) hide();
+  await until(() => row.recordingUrl !== first && row.recordingUrl?.startsWith('_doc/saved-'));
+  const last = row.recordingUrl;
+  const saved = (await list('trial-v1')).find(item => item.path.includes('method=acoustic'));
+  p.close();
+  const restored = await page(routeFor(saved, true));
+  assert.equal(restored.vm.formData.subTables[0].recordingUrl, last);
+  assert.equal(restored.vm.recordLabel(restored.vm.formData.subTables[0]), '录音');
+  restored.close();
+  const normalized = load('@/utils/animal-payload').normalizeAnimalPayload('bird', {
+    voiceprintRecords: [{ _recording_recordingUrl: true, recordingUrl: 'qa.mp3' }]
+  });
+  assert.deepEqual(normalized.voiceprintRecords[0], { recordingUrl: 'qa.mp3' });
+  login(55);
+  const formal = await page(route);
+  const detail = formal.vm.formData.subTables[0];
+  formal.vm.setSubInput(detail, 'animalId', '1');
+  assert(!formal.vm.linkedSpecies(detail));
+  formal.vm.setSubInput(detail, 'animalId', '12345');
+  assert(!formal.vm.linkedSpecies(detail));
+  formal.vm.speciesTarget = detail;
+  formal.vm.selectSpecies({ id: 22, chineseName: '模拟鸟类', speciesNameLatin: 'Test' });
+  assert.equal(detail.animalId, '22');
+  assert(formal.vm.linkedSpecies(detail), 'a selected catalogue entry still locks identity fields');
+  formal.close();
+  console.log('PASS manual identification, linked catalogue fields, no legacy recording flags.');
+  console.log('PASS recording error, retry, back, home, no transient flags in payload and audio restore.');
+}
+
+async function referenceTests() {
+  login(701, 8);
+  offline.up = true;
+  const owner = accountScope();
+  const ref = load('@/utils/offline-reference');
+  let mode = 'normal';
+  const response = list => ({ total: list.length, list });
+  stubs['@/utils/request'].request = {
+    async get(path, args) {
+      if (mode === 'switch') login(701, 9);
+      if (path.endsWith('monitor-site/page')) {
+        if (mode === 'partial') return { total: 2, list: args.pageNo === 1 ? [{ id: 3 }] : [] };
+        if (mode === 'duplicate') return response([{ id: 2 }, { id: '2' }]);
+        return response([{ id: 1, name: 'A' }, { id: 2, name: 'B' }]);
+      }
+      if (path.endsWith('list-by-site')) return [{ id: 100 + args.siteId,
+        siteId: mode === 'mismatch' ? 9 : args.siteId, name: mode }];
+      if (path.endsWith('animals/page')) return response([{ animalId: 19, chineseName: '鸟' }]);
+      if (path.endsWith('plants/page')) return response([{ plantId: 29, chineseName: '树' }]);
+      if (path.endsWith('list-all-simple') || path.endsWith('station/list')) return [];
+      throw new Error('Unexpected request ' + path);
+    }
+  };
+  assert.equal((await ref.siteReferences()).data.length, 2);
+  assert.equal((await ref.quadratReferences(2)).data[0].siteId, 2);
+  assert.equal(ref.referenceReadiness().saved, 0, 'a subset is not the complete catalogue');
+  offline.up = false;
+  assert((await ref.siteReferences()).savedAt > 0);
+  assert((await ref.quadratReferences(2)).savedAt > 0);
+  await assert.rejects(ref.quadratReferences(1), /尚无/);
+  offline.up = true;
+  const full = await ref.referenceForSurvey('plots');
+  assert.equal(full.data.quadrats.length, 2);
+  assert.equal(full.savedAt, 0);
+  const before = ref.readReference('plots');
+  for (mode of ['partial', 'duplicate', 'mismatch']) {
+    await assert.rejects(ref.downloadReference('plots', owner), /资料|样地|样方/);
+    assert.deepEqual(await ref.referenceForSurvey('plots'), before);
+  }
+  assert.equal((await ref.quadratReferences(2)).data[0].siteId, 2, 'never present a quadrat from another site');
+  mode = 'single';
+  await pause(4);
+  await ref.quadratReferences(2);
+  assert.deepEqual(ref.readReference('plots'), before, 'keep all sites');
+  offline.up = false;
+  assert.equal((await ref.quadratReferences(2)).data[0].name, 'single');
+  assert.equal((await ref.quadratReferences(1)).data[0].name, 'normal');
+  offline.up = true;
+  offline.failSave = true;
+  assert.equal((await ref.referenceForSurvey('animal')).data.length, 1);
+  assert.equal(ref.readReference('animal'), null);
+  await assert.rejects(ref.downloadReference('animal', owner), /空间不足/);
+  offline.failSave = false;
+  for (const { key } of ref.referenceGroups) await ref.downloadReference(key, owner);
+  assert.deepEqual(ref.referenceReadiness().missing, []);
+  assert.equal(ref.referenceReadiness().saved, 5);
+  assert.deepEqual(ref.referenceReadiness().empty, ['鸟巢档案', '巡护监测站']);
+  assert.equal(ref.referenceCount(before.data), '样地 2 个，样方 2 个');
+  mode = 'switch';
+  await assert.rejects(ref.referenceForSurvey('plots'), /变更/);
+  assert.equal(ref.readReference('plots', owner), null);
+  assert.equal(ref.referenceReadiness().saved, 0);
+  offline.up = false;
+  await assert.rejects(ref.siteReferences(), /尚无/);
+  login(701, 8);
+  assert.equal((await ref.searchSurveySpecies('animal', '鸟', 1)).list[0].id, 19);
+  console.log('PASS complete vs partial references, interrupted pages, wrong site, quota, tenant switch and offline fallback.');
+}
+
 (async () => {
   await catalogRoundtrip();
   await migrateDrafts();
   await failures();
+  await referenceTests();
+  await audioTests();
   sqlite?.close();
 })().catch((err) => {
   console.error(err);
