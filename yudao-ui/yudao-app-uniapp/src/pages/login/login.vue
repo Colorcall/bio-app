@@ -55,7 +55,7 @@
     </view>
     
     <!-- 底部版权或技术支持 -->
-    <text class="footer-text">生物多样性现场监测管理平台 (v1.0.0)</text>
+    <text class="footer-text">生物多样性现场监测管理平台 · v{{ appVersion }}</text>
   </view>
 </template>
 
@@ -115,8 +115,8 @@ export default defineComponent({
         tenants.value = [];
         tenantNames.value = [];
         selectedTenant.value = null;
-        authStore.setTenantId(null);
-        tenantError.value = '无法连接后端服务，请确认服务已启动后重试';
+        tenantError.value = (authStore.tenantName ? '上次机构 ' + authStore.tenantName + '。' : '') +
+          '暂时无法获取机构，请联网重试。';
       } finally {
         tenantLoading.value = false;
       }
@@ -198,6 +198,7 @@ export default defineComponent({
     };
 
     return {
+      appVersion: __FIELD_VERSION__,
       form,
       loading,
       tenants,
