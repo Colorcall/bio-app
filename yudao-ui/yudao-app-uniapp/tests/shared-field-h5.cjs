@@ -153,18 +153,25 @@ const mimes = {
         )
       });
       await by('重拍现场照片').waitFor();
-      await l('.form-card input').first().fill('LAB-OFFLINE');
+      // The trial list displays up to 42 characters of a user's site code.
+      const draftCode = 'LAB' + 'W08'.repeat(13);
+      await l('.form-card input').first().fill(draftCode);
       await page.waitForFunction(() => document.body.innerText.includes('已存到手机'));
       await screen('weather');
       await tap('保存试采');
       await by('继续填写').waitFor();
+      const fit = async () =>
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.setViewportSize({ width: 320, height: 740 });
+      await l('.shelf .card').filter({ hasText: draftCode }).waitFor();
+      await fit();
       await screen('trialSaved');
       await tap('继续填写');
       await l('.field-safe').waitFor();
       await page.waitForFunction(() => document.body.innerText.includes('已恢复本机草稿'));
       await page.waitForFunction(
-        () => document.querySelector('.form-card input')?.value === 'LAB-OFFLINE',
-        undefined,
+        (code) => document.querySelector('.form-card input')?.value === code,
+        draftCode,
         { timeout: 2200 }
       );
       await by('重拍现场照片').waitFor();
@@ -176,9 +183,6 @@ const mimes = {
       console.log('PASS H5 trial menus and recovered saved weather trial');
       const untilText = (text) => page.waitForFunction((t) => document.body.innerText.includes(t), text);
       const trialPath = '/pages/offline/trial';
-      await page.setViewportSize({ width: 320, height: 740 });
-      const fit = async () =>
-        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await go(trialPath);
       await page.reload();
       await tap('样点 / 样线 / 分区');
@@ -240,13 +244,25 @@ const mimes = {
       await untilText('继续采集');
       await go('/pages/offline/list');
       await by('导入草稿').waitFor();
+      const importRow = l('.trial-import .line').filter({ hasText: draftCode });
+      const importButton = importRow.locator('.small');
+      await importButton.waitFor();
+      for (const width of [390, 360, 320]) {
+        await page.setViewportSize({ width, height: 740 });
+        await fit();
+        const row = await importRow.boundingBox();
+        const btn = await importButton.boundingBox();
+        assert(row && btn && btn.width > 0 && btn.x >= row.x && btn.x + btn.width <= row.x + row.width + 1);
+      }
       await screen('import');
-      await l('.trial-import .line').filter({ hasText: 'LAB-OFFLINE' }).locator('.small').click();
+      await importButton.click();
       await l('.uni-modal__btn').last().click();
       await untilText('试采导入');
-      await l('.shelf .card').filter({ hasText: 'LAB-OFFLINE' }).locator('.small').first().click();
+      await l('.shelf .card').filter({ hasText: draftCode }).locator('.small').first().click();
       await untilText('已导入试采');
-      await page.waitForFunction(() => document.querySelector('.form-card input')?.value === 'LAB-OFFLINE');
+      await page.waitForFunction((code) => document.querySelector('.form-card input')?.value === code, draftCode);
+      console.log('PASS H5 long trial code wraps, import stays reachable at 320/360/390px and restores the full code');
+      await page.setViewportSize({ width: 375, height: 812 });
       await ctx.setOffline(true);
       await l('.form-card input').first().fill('SYNC-DEMO');
       await untilText('已存到手机');
