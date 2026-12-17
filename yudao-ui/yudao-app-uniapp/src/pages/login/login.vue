@@ -54,8 +54,10 @@
       </view>
     </view>
     
-    <!-- 底部版权或技术支持 -->
-    <text class="footer-text">生物多样性现场监测管理平台 · v{{ appVersion }}</text>
+    <view class="footer-text">
+      <text>生物多样性现场监测管理平台</text>
+      <text class="build-info" selectable>{{ platform }} · v{{ build.version }} · 构建 {{ build.code }} · {{ build.revision ? '提交 ' + build.revision : '源码快照' }}</text>
+    </view>
   </view>
 </template>
 
@@ -197,8 +199,20 @@ export default defineComponent({
       }
     };
 
+    let platform = __FIELD_BUILD__.platform;
+    // Generic app builds use one resource set on both runtime platforms.
+    // #ifdef APP-PLUS
+    if (platform === 'App') {
+      try {
+        const os = uni.getSystemInfoSync().platform;
+        if (os === 'ios') platform = 'iOS';
+        if (os === 'android') platform = 'Android';
+      } catch { /* Keep login available even when the device API is not ready. */ }
+    }
+    // #endif
     return {
-      appVersion: __FIELD_VERSION__,
+      build: __FIELD_BUILD__,
+      platform,
       form,
       loading,
       tenants,
@@ -397,10 +411,14 @@ export default defineComponent({
 .footer-text {
   position: relative;
   z-index: 2;
-  margin-top: 40rpx;
-  font-size: 22rpx;
-  color: #7f8c8d;
+  margin-top: 32rpx;
+  max-width: 94%;
+  text-align: center;
+  font-size: 23rpx;
+  line-height: 1.6;
+  color: #53645e;
 }
+.build-info { display: block; overflow-wrap: anywhere; }
 .trial-entry { margin-top: 22rpx; color: #1c634a; background: #e8f4ec; font-size: 27rpx; font-weight: 600; border-radius: 16rpx; line-height: 78rpx; }
 .trial-entry::after { border: 0; }
 .trial-hint { display: block; color: #536b63; font-size: 23rpx; line-height: 1.6; margin-top: 14rpx; }
