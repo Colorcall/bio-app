@@ -1,9 +1,10 @@
+import { formatFieldTime } from './field-date';
 import { mediaKind } from './field-media';
 import { onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { onBackPress, onHide, onUnload } from '@dcloudio/uni-app';
 import { accountScope } from './account-scope';
-import { isLocalFile, newSubmissionId, persistentPayload } from './offline';
-import { draftOwner, saveWork, readWork, forgetWork, newDraftId, type Draft, type LocalNote } from './draft-db';
+import { isLocalFile, newSubmissionId, persistentPayload, temporaryMedia, localMediaPaths, unavailableMedia } from './offline';
+import { draftOwner, checkpointWork, hasCheckpoint, saveWork, readWork, forgetWork, newDraftId, type Draft, type LocalNote } from './draft-db';
 
 const prefix = 'field_draft_v1:';
 interface SurveyDraft<T = unknown> {
@@ -70,7 +71,8 @@ export function useSurveyDraft<T>(
   title: () => string,
   capture: () => T,
   apply: (data: T) => void,
-  legacyPlant?: () => Legacy<T> | undefined
+  legacyPlant?: () => Legacy<T> | undefined,
+  preventBack?: () => boolean
 ) {
   const available = ref(false),
     saving = ref(false);
@@ -81,6 +83,7 @@ export function useSurveyDraft<T>(
     failed: false,
     restored: false,
     imported: false,
+    missingMedia: false,
     review: false,
     note: {} as LocalNote,
     status: '正在准备本机草稿…',
@@ -99,6 +102,8 @@ export function useSurveyDraft<T>(
   let queued = 0,
     closed = false;
   const files = new Map<string, string>();
+  let missing = new Set<string>();
+  let lastSaved = '';
 
   // Native saveFile can move a temporary image. Use the committed path for the
   // visible preview, subsequent snapshots and retry, including after restart.
@@ -110,7 +115,7 @@ export function useSurveyDraft<T>(
       const value = data[key];
       const name = Array.isArray(data) ? field : key;
       if (mediaKind(name) && isLocalFile(value)) {
-        if (restored) files.set(value, value);
+        if (restored && (!temporaryMedia(value) || missing.has(value))) files.set(value, value);
         else if (files.has(value)) data[key] = files.get(value);
       } else if (value && typeof value === 'object') mediaPaths(value, restored, name);
     }
@@ -131,11 +136,21 @@ export function useSurveyDraft<T>(
     if (applyingPaths || !work.ready || !current()) return;
     dirty = true;
     revision++;
-    message('正在保存到手机…');
-    if (!timer)
-      timer = setTimeout(() => {
-        void flush();
-      }, 300);
+    message(lastSaved ? '正在保存 · 上次已存 ' + lastSaved : '正在保存到手机…');
+    // #ifdef APP-PLUS
+    if (!queued && typeof plus !== 'undefined' && plus.storage) {
+      if (!timer) timer = setTimeout(() => { void flush(); }, 1);
+      return;
+    }
+    // #endif
+    // #ifndef H5
+    if (!queued) {
+      void flush();
+      return;
+    }
+    // #endif
+    // Group related edits while a file is being copied, or for IndexedDB.
+    if (!timer) timer = setTimeout(() => { void flush(); }, 32);
   }
   const stop = watch(() => [capture(), work.note], changed, { deep: true, flush: 'sync' });
 
@@ -176,6 +191,53 @@ export function useSurveyDraft<T>(
       message('未能读取表单，请保留当前页面并重试。', true);
       return Promise.resolve(false);
     }
+    const paths = localMediaPaths([snapshot.model, snapshot.note]);
+    work.missingMedia = Array.from(paths).some(path => missing.has(path));
+    function saved(item: Draft) {
+      work.updated = item.updated;
+      lastSaved = formatFieldTime(item.updated);
+      if (old && current()) {
+        try {
+          old.remove();
+          old = undefined;
+        } catch {
+          /* Keep both copies if migration was interrupted. */
+        }
+      }
+      if (version === revision && queued <= 1) {
+        message('已存到手机 · ' + lastSaved + (work.review ? ' · 上次提交待核对' : ' · 未上传'));
+      }
+    }
+    function failure(e: any) {
+      dirty = true;
+      message('未保存，请勿关闭。' + (e.message || '请检查手机存储空间。'), true);
+      return false;
+    }
+    // #ifndef H5
+    // At this point the snapshot is plain JSON. A new photo/recording must
+    // complete saveFile before its path may replace the last good draft.
+    if (!queued && !force && !old && Array.from(paths).every(path =>
+      files.get(path) === path || (path.startsWith('_doc/') && !temporaryMedia(path)))) {
+      snapshot.updated = Math.max(snapshot.updated, work.updated + 1);
+      try {
+        if (checkpointWork(snapshot, work.updated, (error, persisted) => {
+          if (closed || id !== snapshot.id || revision !== version || !current() || queued) return;
+          if (error) {
+            if (persisted !== undefined) work.updated = persisted;
+            failure(error);
+          } else saved(snapshot);
+        })) {
+          dirty = false;
+          work.updated = snapshot.updated;
+          tail = Promise.resolve(true);
+          return tail;
+        }
+      } catch (e) {
+        tail = Promise.resolve(failure(e));
+        return tail;
+      }
+    }
+    // #endif
     dirty = false;
     queued++;
     tail = tail.then(async () => {
@@ -184,7 +246,6 @@ export function useSurveyDraft<T>(
         if (id !== item.id || !current()) throw new Error('账号或表单发生变化，请重新核对。');
         item.updated = Math.max(item.updated, work.updated + 1);
         await saveWork(item, work.updated);
-        work.updated = item.updated;
         if (files.size && current() && !closed) {
           applyingPaths = true;
           try {
@@ -194,27 +255,10 @@ export function useSurveyDraft<T>(
             applyingPaths = false;
           }
         }
-        if (old && current()) {
-          try {
-            old.remove();
-            old = undefined;
-          } catch {
-            /* Keep both copies if migration was interrupted. */
-          }
-        }
-        if (version === revision && queued === 1) {
-          message(
-            '已存到手机 · ' +
-              new Date(stamp).toLocaleTimeString() +
-              (work.review ? ' · 上次提交待核对' : ' · 未上传')
-          );
-        }
+        saved(item);
         return true;
       } catch (e: any) {
-        if (queued === 1) {
-          dirty = true;
-          message('未保存，请勿关闭。' + (e.message || '请检查手机存储空间。'), true);
-        }
+        if (queued === 1) failure(e);
         return false;
       } finally {
         queued--;
@@ -246,6 +290,9 @@ export function useSurveyDraft<T>(
     old = undefined;
     submittingAt = -1;
     files.clear();
+    missing.clear();
+    work.missingMedia = false;
+    lastSaved = '';
     id = newDraftId();
     clientRecordId.value = newSubmissionId();
   }
@@ -296,6 +343,12 @@ export function useSurveyDraft<T>(
         work.imported = row.origin === 'trial';
         work.restored = true;
         work.review = !!row.awaitingReceipt;
+        if (row.missingMedia) {
+          missing = new Set(await unavailableMedia([row.model, row.note]));
+          if (closed || !current() || id !== row.id) return;
+          work.missingMedia = missing.size > 0;
+        }
+        lastSaved = formatFieldTime(row.updated);
         mediaPaths(row.model, true);
         mediaPaths(row.note, true);
         apply(row.model);
@@ -311,6 +364,12 @@ export function useSurveyDraft<T>(
     }
   }
 
+  function checkAttachments() {
+    if (!work.missingMedia) return true;
+    uni.showToast({ title: '存在缺失附件，请先替换或移除', icon: 'none' });
+    return false;
+  }
+
   async function save() {
     if (saving.value || !work.ready || !current()) return;
     if (
@@ -322,6 +381,7 @@ export function useSurveyDraft<T>(
       uni.showToast({ title: '请先填写内容或添加现场资料', icon: 'none' });
       return;
     }
+    if (work.trial && !checkAttachments()) return;
     saving.value = true;
     const version = revision;
     try {
@@ -346,6 +406,7 @@ export function useSurveyDraft<T>(
 
   async function beginSubmit(maySend = true) {
     if (!work.ready || !current() || work.trial || saving.value) return false;
+    if (!checkAttachments()) return false;
     if (work.review) {
       const confirmed = await new Promise<boolean>((resolve) =>
         uni.showModal({
@@ -386,8 +447,9 @@ export function useSurveyDraft<T>(
     }
     await tail;
     try {
-      if (Object.values(work.note).some(Boolean)) {
-        const note = await persistentPayload(work.note, files);
+      const { fixes, ...extras } = work.note;
+      if (Object.values(extras).some(Boolean)) {
+        const note = await persistentPayload({ ...extras, fixes: fixes?.supplement ? { supplement: fixes.supplement } : undefined }, files);
         if (!current()) return;
         await saveWork(
           {
@@ -415,14 +477,14 @@ export function useSurveyDraft<T>(
 
   async function closeForm() {
     if (!work.ready) return true;
-    if (!(await flush()) || dirty || queued) return false;
+    if (!(await flush(hasCheckpoint(scope, id))) || dirty || queued) return false;
     work.ready = false;
     work.generation++;
     return true;
   }
 
   function leave() {
-    void flush();
+    void flush(hasCheckpoint(scope, id) && !queued);
   }
   function network(change: { isConnected: boolean }) {
     if (!change.isConnected) leave();
@@ -432,8 +494,10 @@ export function useSurveyDraft<T>(
   onHide(leave);
   onUnload(leave);
   onBackPress(() => {
-    if (!work.ready || (!dirty && !queued && !work.failed)) return false;
-    void flush().then((ok) => {
+    if (preventBack?.()) return true;
+    const verifying = hasCheckpoint(scope, id);
+    if (!work.ready || (!dirty && !queued && !work.failed && !verifying)) return false;
+    void flush(verifying && !queued).then((ok) => {
       if (ok && !dirty && !queued && !closed) uni.navigateBack();
       else if (!closed) uni.showToast({ title: '尚未保存，请检查空间后重试', icon: 'none' });
     });
