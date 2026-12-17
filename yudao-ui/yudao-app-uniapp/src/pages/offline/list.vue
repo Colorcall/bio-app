@@ -56,8 +56,14 @@
       </view>
       <view v-if="expanded === record.localId" class="record-fields">
         <template v-if="editing === record.localId">
-          <view class="field"><text class="label">记录标题</text><input v-model="draftTitle" /></view>
-          <view class="field"><text class="label">地点／日期摘要</text><input v-model="draftSubtitle" /></view>
+          <view class="field">
+            <text class="label">记录标题</text>
+            <input v-model="draftTitle" class="record-title" :maxlength="-1" :disabled="busy" />
+          </view>
+          <view class="field">
+            <text class="label">地点／日期摘要</text>
+            <textarea v-model="draftSubtitle" class="record-summary" auto-height :maxlength="-1" :disabled="busy" />
+          </view>
         </template>
         <view v-for="(field, index) in fieldsFor(record)" :key="index" class="field" :data-field-path="field.path.join('.')">
           <text class="label">{{ field.label }}</text>
@@ -224,7 +230,7 @@ const resumePlant = (draft: PlantDraft) => uni.navigateTo({
 const fieldsFor = (record: OfflineRecord) => editing.value === record.localId ? draftFields.value : offlineFields(record.payload);
 function edit(record: OfflineRecord) {
   expanded.value = editing.value = record.localId;
-  draftTitle.value = record.title; draftSubtitle.value = record.subtitle;
+  draftTitle.value = record.title; draftSubtitle.value = record.subtitle ?? '';
   draftFields.value = offlineFields(JSON.parse(JSON.stringify(record.payload)));
 }
 function choosePhoto(index: number, localId: string) {
@@ -241,6 +247,8 @@ async function save(record: OfflineRecord) {
   busy.value = true;
   try {
     if (!draftTitle.value.trim()) throw new Error('请填写记录标题');
+    if (draftTitle.value.trim().length > 200) throw new Error('记录标题不能超过 200 个字符');
+    if (draftSubtitle.value.length > 500) throw new Error('地点／日期摘要不能超过 500 个字符');
     const payload = JSON.parse(JSON.stringify(record.payload));
     draftFields.value.forEach(field => setOfflineField(payload, field, field.value));
     await updateOfflineRecord(record.localId, { title: draftTitle.value.trim(), subtitle: draftSubtitle.value, payload });
@@ -326,11 +334,13 @@ watch(accountScope, () => {
 .compact-row button,.card-top button { flex-shrink: 0; margin: 0; }
 .small-title { display: block; font-size: 25rpx; color: #2a4836; }
 .subtitle,.saved-time { color: #718377; }.saved-time { font-size: 22rpx; }
-.actions { display: flex; flex-wrap: wrap; flex-wrap: wrap; gap: 12rpx; margin-top: 20rpx; }
+.actions { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 20rpx; }
 .actions button { margin: 0; font-size: 24rpx; }.primary { background: #2e714e; color: #fff; }.danger,.error { color: #b33939; }
 .field { padding: 18rpx 0; border-bottom: 1rpx solid #edf1ef; overflow-wrap: anywhere; font-size: 26rpx; }
 .label { display: block; color: #637b6c; font-size: 23rpx; margin-bottom: 10rpx; }
 .field input,.field textarea { background: #f5f8f6; padding: 16rpx; border-radius: 10rpx; width: 100%; box-sizing: border-box; font-size: 26rpx; }
+.field .record-title { height: 84rpx; min-height: 40px; padding: 0 16rpx; }
+.field .record-summary { min-height: 80rpx; }
 .field image { width: 100%; height: 240rpx; display: block; }.warning { color: #a86120; font-size: 23rpx; }
 .empty { padding: 80rpx 0; text-align: center; color: #829389; }.sync-all,.view-submissions { margin-top: 22rpx; font-size: 27rpx; }
 </style>

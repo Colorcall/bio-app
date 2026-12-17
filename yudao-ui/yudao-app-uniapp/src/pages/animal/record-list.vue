@@ -129,7 +129,7 @@ export default defineComponent({
       fish: { title: '🐟 鱼类监测', sub: '水生鱼类及水体环境调查', bg: '/static/images/fish_bg.png', supported: true },
       amphibian: { title: '🐸 两栖动物', sub: '两栖类物种与种群监测', bg: '/static/images/amphibian_bg.png', supported: true },
       reptile: { title: '🦎 爬行动物', sub: '爬行类物种与种群监测', bg: '/static/images/amphibian_bg.png', supported: true },
-      nest: { title: '🪺 鸟巢监测', sub: '鸟巢建档、占巢与繁殖记录', bg: '/static/images/bird_bg.png', supported: true },
+      nest: { title: '🐣 鸟巢监测', sub: '鸟巢建档、占巢与繁殖记录', bg: '/static/images/bird_bg.png', supported: true },
       epidemic: { title: '🛡️ 疫源疫病监测', sub: '监测站巡护、种群与异常情况记录', bg: '/static/images/mammal_bg.png', supported: true }
     };
 
