@@ -203,6 +203,7 @@ const weather = '/pages/environment/record?type=meteorology';
 
 async function catalogRoundtrip() {
   logout();
+  let invalidCases = 0;
   assert.deepEqual(
     catalog.catalog.map((group) => group.flatMap((s) => s.choices).length),
     [19, 5, 4]
@@ -263,7 +264,7 @@ async function catalogRoundtrip() {
     assert(v.work.imported && !v.work.trial);
     if (v.formData) {
       for (const f of v.baseFields.filter((f) => f.required))
-        v.formData.base[f.key] = f.source ? 2 : f.type === 'date' ? '2026-12-17' : 'DEMO';
+        v.formData.base[f.key] = f.source ? 2 : f.type === 'date' ? '2026-12-17' : f.type === 'number' ? '2026' : 'DEMO';
       load('@/utils/survey-location').applyAnimalPosition(v.formData.base, v.animalClass, 8, 7);
     } else if (v.speciesList) {
       v.selectedQuadrat = { id: 1, siteId: 2, siteName: 'DEMO', length: 4, width: 5 };
@@ -280,6 +281,35 @@ async function catalogRoundtrip() {
       }
     }
     const n = await q.getOfflineCount();
+    const invalidNumber = async (row, key, value, message) => {
+      const saved = row[key], previous = notifications.length;
+      row[key] = value;
+      await submit(v, true);
+      assert.equal(await q.getOfflineCount(), n, trial.path);
+      assert(v.work.ready && !v.work.review, 'keep the editable draft before handoff');
+      assert.equal(row[key], value);
+      assert(notifications.length > previous);
+      assert.match(notifications.at(-1), message);
+      invalidCases++;
+      row[key] = saved;
+    };
+    if (v.animalClass === 'nest' && v.method === 'observation') {
+      await invalidNumber(v.formData.base, 'monitorYear', 'DEMO', /监测年度/);
+      await invalidNumber(v.formData.base, 'monitorYear', '2026.5', /四位年份/);
+    } else if (v.animalClass === 'bird' && v.method === 'camera') {
+      await invalidNumber(v.formData.subTables[0], 'count', '1.5', /整数/);
+    } else if (v.kind === 'water-quality') {
+      const metric = v.config.fields.find((f) => f.type === 'number').key;
+      await invalidNumber(v.form, metric, '.', /有效数字/);
+      await invalidNumber(v.form, metric, '   ', /有效数字/);
+    } else if (v.speciesList && v.monitorType === 1) {
+      await invalidNumber(v.speciesList[0], 'count', '1.5', /整数/);
+      await invalidNumber(v.speciesList[0], 'height', '3abc', /有效数字/);
+    } else if (trial.path.includes('/plant/quadrat')) {
+      await invalidNumber(v.form, 'length', '3abc', /样方长度/);
+    } else if (trial.path.includes('/plant/site')) {
+      await invalidNumber(v.form, 'altitude', '1e600', /海拔/);
+    }
     await submit(v, true);
     assert.equal(await q.getOfflineCount(), n + 1, trial.path + ' ' + notifications.at(-1));
     p.close();
@@ -304,6 +334,22 @@ async function catalogRoundtrip() {
   assert.equal(new Set(posts.map((item) => item.moduleType)).size, 15);
   assert.deepEqual(new Set(posts.map((item) => item.clientRecordId)), new Set(before.map((r) => r.localId)));
   assert.equal(uploads.length, 22);
+  assert.equal(invalidCases, 9);
+  const nestRecord = posts.find((post) => post.moduleType === 'ANIMAL_NEST_RECORD');
+  assert.equal(nestRecord.payload.monitorYear, 2026);
+  const { fieldNumber } = load('@/utils/field-number');
+  const { offlineFields, setOfflineField } = load('@/utils/offline-fields');
+  const year = offlineFields(nestRecord.payload).find((field) => field.path.at(-1) === 'monitorYear');
+  const copy = structuredClone(nestRecord.payload);
+  assert.throws(() => setOfflineField(copy, year, '2026.5'), /四位年份/);
+  assert.equal(copy.monitorYear, 2026);
+  setOfflineField(copy, year, '2024');
+  assert.equal(copy.monitorYear, 2024);
+  assert.equal(fieldNumber('0', 'count', '数量'), 0);
+  assert.equal(fieldNumber('-2.5', 'temperature', '温度'), -2.5);
+  assert.equal(fieldNumber('.05', 'dbh', '胸径'), 0.05);
+  console.log('PASS invalid measurements stay editable, no partial numbers or null years, valid numbers retained.');
+
   console.log(
     'PASS 28 explicit imports, account and institution isolation, 15 API types, supplemental images stay local.'
   );

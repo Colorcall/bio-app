@@ -183,6 +183,7 @@
 
 <script lang="ts">
 import { formatFieldDate } from '@/utils/field-date';
+import { validateNumbers } from '@/utils/field-number';
 import FieldInput from '@/components/FieldInput.vue';
 import FieldStatus from '@/components/FieldStatus.vue';
 import { positionNote, reviewPosition, useFieldLocation } from '@/utils/field-location';
@@ -624,8 +625,16 @@ export default defineComponent({
       if (audio.rowBeingRecorded.value || submitting.value || completed.value || draft.saving.value || fetchingLocation.value) return;
       if (draft.work.trial) return draft.save();
       const requiredFields = baseFields.value.filter(field => field.required);
-      if (requiredFields.some(field => !formData.base[field.key] && formData.base[field.key] !== 0)) {
+      if (requiredFields.some(field => !String(formData.base[field.key] ?? '').trim())) {
         uni.showToast({ title: '请填写带 * 号的必填项', icon: 'none' });
+        return;
+      }
+      try {
+        validateNumbers(baseFields.value, formData.base);
+        const fields = subTableConfig.value?.fields;
+        if (fields) formData.subTables.forEach((row, i) => validateNumbers(fields, row, `第 ${i + 1} 行`));
+      } catch (error: any) {
+        uni.showToast({ title: error.message, icon: 'none' });
         return;
       }
       submitting.value = true;

@@ -207,6 +207,7 @@
 </template>
 
 <script lang="ts">
+import { fieldNumber } from '@/utils/field-number';
 import FieldInput from '@/components/FieldInput.vue';
 import { defineComponent, ref, onMounted, computed } from 'vue';
 import { useSurveyDraft } from '@/utils/survey-draft';
@@ -442,7 +443,8 @@ export default defineComponent({
 
     const buildSpeciesPayload = () => {
       const filled = (value: any) => value !== '' && value !== null && value !== undefined;
-      return speciesList.value.map((s: any) => {
+      return speciesList.value.map((s: any, i: number) => {
+        const metric = (key: string, label: string) => fieldNumber(s[key], key, `物种 ${i + 1} 的${label}`);
         const item: any = {
           plantNameCn: s.plantNameCn, plantNameLat: s.plantNameLat || '',
           phenology: s.phenology || '', remark: s.remark || ''
@@ -450,25 +452,25 @@ export default defineComponent({
         if (s.plantId) item.plantId = Number(s.plantId);
         if (s.id) item.id = s.id; // 编辑模式保留物种行ID
         if (monitorType.value === 1) {
-          if (filled(s.count)) item.count = parseInt(s.count);
-          if (filled(s.dbh)) item.dbh = parseFloat(s.dbh);
-          if (filled(s.height)) item.height = parseFloat(s.height);
-          if (filled(s.branchHeight)) item.branchHeight = parseFloat(s.branchHeight);
-          if (filled(s.crownLength)) item.crownLength = parseFloat(s.crownLength);
-          if (filled(s.crownWidth)) item.crownWidth = parseFloat(s.crownWidth);
+          if (filled(s.count)) item.count = metric('count', '株数');
+          if (filled(s.dbh)) item.dbh = metric('dbh', '胸径');
+          if (filled(s.height)) item.height = metric('height', '高度');
+          if (filled(s.branchHeight)) item.branchHeight = metric('branchHeight', '枝下高');
+          if (filled(s.crownLength)) item.crownLength = metric('crownLength', '冠长');
+          if (filled(s.crownWidth)) item.crownWidth = metric('crownWidth', '冠宽');
         } else if (monitorType.value === 2) {
-          if (filled(s.clusterCount)) item.clusterCount = parseInt(s.clusterCount);
-          if (filled(s.maxBaseDiameter)) item.maxBaseDiameter = parseFloat(s.maxBaseDiameter);
-          if (filled(s.avgBaseDiameter)) item.avgBaseDiameter = parseFloat(s.avgBaseDiameter);
-          if (filled(s.coverage)) item.coverage = parseFloat(s.coverage);
-          if (filled(s.maxHeight)) item.maxHeight = parseFloat(s.maxHeight);
-          if (filled(s.avgHeight)) item.avgHeight = parseFloat(s.avgHeight);
+          if (filled(s.clusterCount)) item.clusterCount = metric('clusterCount', '株丛数');
+          if (filled(s.maxBaseDiameter)) item.maxBaseDiameter = metric('maxBaseDiameter', '最大基径');
+          if (filled(s.avgBaseDiameter)) item.avgBaseDiameter = metric('avgBaseDiameter', '平均基径');
+          if (filled(s.coverage)) item.coverage = metric('coverage', '盖度');
+          if (filled(s.maxHeight)) item.maxHeight = metric('maxHeight', '最大高');
+          if (filled(s.avgHeight)) item.avgHeight = metric('avgHeight', '平均高');
         } else {
-          if (filled(s.density)) item.density = parseFloat(s.density);
-          if (filled(s.coverage)) item.coverage = parseFloat(s.coverage);
-          if (filled(s.abundance)) item.abundance = parseFloat(s.abundance);
-          if (filled(s.maxHeight)) item.maxHeight = parseFloat(s.maxHeight);
-          if (filled(s.avgHeight)) item.avgHeight = parseFloat(s.avgHeight);
+          if (filled(s.density)) item.density = metric('density', '密度');
+          if (filled(s.coverage)) item.coverage = metric('coverage', '盖度');
+          if (filled(s.abundance)) item.abundance = metric('abundance', '多度');
+          if (filled(s.maxHeight)) item.maxHeight = metric('maxHeight', '最大高');
+          if (filled(s.avgHeight)) item.avgHeight = metric('avgHeight', '平均高');
         }
         return item;
       });
@@ -492,7 +494,13 @@ export default defineComponent({
       }
 
       const q = selectedQuadrat.value;
-      const mappedSpecies = buildSpeciesPayload();
+      let mappedSpecies;
+      try {
+        mappedSpecies = buildSpeciesPayload();
+      } catch (error: any) {
+        uni.showToast({ title: error.message, icon: 'none' });
+        return;
+      }
 
       const payload: any = {
         siteId: q.siteId,
