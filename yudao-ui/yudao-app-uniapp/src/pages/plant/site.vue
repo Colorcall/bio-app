@@ -129,6 +129,7 @@
 
 <script lang="ts">
 import { formatFieldDate } from '@/utils/field-date';
+import { optionalNumber } from '@/utils/field-number';
 import FieldInput from '@/components/FieldInput.vue';
 import FieldStatus from '@/components/FieldStatus.vue';
 import { positionNote, reviewPosition, useFieldLocation } from '@/utils/field-location';
@@ -232,14 +233,23 @@ export default defineComponent({
         uni.showToast({ title: '名称和编码必填', icon: 'none' });
         return;
       }
+      let coordinates;
+      try {
+        coordinates = {
+          longitude: optionalNumber(form.value.longitude, 'longitude', '经度'),
+          latitude: optionalNumber(form.value.latitude, 'latitude', '纬度'),
+          altitude: optionalNumber(form.value.altitude, 'altitude', '海拔')
+        };
+      } catch (error: any) {
+        uni.showToast({ title: error.message, icon: 'none' });
+        return;
+      }
       const payload = {
         name: form.value.name,
         code: form.value.code,
         placeName: form.value.placeName || undefined,
         placeCode: form.value.placeCode || undefined,
-        longitude: form.value.longitude ? parseFloat(form.value.longitude) : undefined,
-        latitude: form.value.latitude ? parseFloat(form.value.latitude) : undefined,
-        altitude: form.value.altitude ? parseFloat(form.value.altitude) : undefined,
+        ...coordinates,
         description: form.value.description || undefined
       };
       submitting.value = true;

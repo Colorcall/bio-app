@@ -56,6 +56,7 @@
 </template>
 
 <script lang="ts">
+import { validateNumbers } from '@/utils/field-number';
 import FieldInput from '@/components/FieldInput.vue';
 import FieldStatus from '@/components/FieldStatus.vue';
 import { positionNote, reviewPosition, useFieldLocation } from '@/utils/field-location';
@@ -147,9 +148,15 @@ export default defineComponent({
     };
 
     const validate = () => {
-      const missing = config.value.fields.find((field) => field.required && (form[field.key] === '' || form[field.key] === null || form[field.key] === undefined));
+      const missing = config.value.fields.find((field) => field.required && !String(form[field.key] ?? '').trim());
       if (missing) {
         uni.showToast({ title: `请填写${missing.label}`, icon: 'none' });
+        return false;
+      }
+      try {
+        validateNumbers(config.value.fields, form);
+      } catch (error: any) {
+        uni.showToast({ title: error.message, icon: 'none' });
         return false;
       }
       if (kind.value === 'water-quality') {
