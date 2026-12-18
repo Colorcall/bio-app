@@ -339,7 +339,7 @@
     </template>
   </el-dialog>
 
-  <el-dialog v-model="reviewVisible" :title="reviewApproved ? '审核通过' : '驳回数据'" :width="reviewCheck?.conflictId ? 'min(850px,94vw)' : '520px'">
+  <el-dialog v-model="reviewVisible" :title="reviewApproved ? '审核前核对' : '驳回数据'" :width="reviewCheck?.conflictId ? 'min(850px,94vw)' : '520px'">
     <div v-if="reviewApproved" v-loading="reviewChecking">
       <el-alert v-if="reviewError" :title="reviewError" type="error" :closable="false" show-icon class="mb-16px" />
       <template v-if="reviewCheck?.conflictId">
@@ -352,9 +352,16 @@
         <p class="review-help">如果是同一次调查的补充数据，请核对后驳回本次重复提交，在正式记录中维护。只有编号、日期等原填写有误时才修正，请勿为了通过审核随意改号。</p>
         <el-button v-if="reviewCandidate?.moduleType === 'ANIMAL_MAMMAL'" @click="openIdentityCorrection">修正填错的调查信息</el-button>
       </template>
-      <el-button v-if="reviewError && !reviewChecking" @click="loadReviewCheck">重新核对</el-button>
+      <template v-if="reviewCheck && !reviewCheck.canApprove && !reviewCheck.conflictId">
+        <el-alert :title="reviewCheck.message || '采集信息需要核对'" type="warning" :closable="false" show-icon />
+        <p class="review-help">这条记录仍在待审核列表中。问题解决后可重新核对。需要采集员补充信息时，请取消本次操作，再选择驳回并写明原因。</p>
+      </template>
+      <el-button
+        v-if="!reviewChecking && (reviewError || (reviewCheck && !reviewCheck.canApprove && !reviewCheck.conflictId))"
+        @click="loadReviewCheck"
+      >重新核对</el-button>
     </div>
-    <el-alert v-if="reviewApproved" title="通过后，数据将自动写入对应的正式业务表。" type="success" :closable="false" show-icon />
+    <el-alert v-if="reviewApproved && reviewCheck?.canApprove && !reviewError && !reviewChecking" title="通过后，数据将自动写入对应的正式业务表。" type="success" :closable="false" show-icon />
     <el-form class="mt-20px" label-width="82px">
       <el-form-item :label="reviewApproved ? '审核意见' : '驳回原因'" :required="!reviewApproved">
         <el-input v-model="reviewComment" type="textarea" :rows="4" maxlength="500" show-word-limit :placeholder="reviewApproved ? '可填写审核说明' : '请填写需要修改的内容'" />
