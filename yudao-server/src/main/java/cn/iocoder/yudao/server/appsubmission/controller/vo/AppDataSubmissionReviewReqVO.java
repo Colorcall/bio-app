@@ -12,5 +12,8 @@ public class AppDataSubmissionReviewReqVO {
     private Long id;
     @NotNull(message = "审核结果不能为空")
     private Boolean approved;
+    /** Present for version-aware review clients. The original mobile contract remains compatible. */
+    @javax.validation.constraints.Pattern(regexp = "[a-f0-9]{64}")
+    private String editVersion;
     private String comment;
 }

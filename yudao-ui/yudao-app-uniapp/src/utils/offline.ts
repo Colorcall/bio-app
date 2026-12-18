@@ -259,11 +259,15 @@ function attachmentCount(payload: unknown, field = ''): number {
 
 const moduleTypes: Record<SubmissionInput['module'], Record<string, SubmissionModuleType>> = {
   animal: {
+    'species-create': 'SPECIES_ANIMAL_CREATE', 'species-update': 'SPECIES_ANIMAL_UPDATE',
     bird: 'ANIMAL_BIRD', mammal: 'ANIMAL_MAMMAL', fish: 'ANIMAL_FISH',
     amphibian: 'ANIMAL_AMPHIBIAN', reptile: 'ANIMAL_REPTILE', nest: 'ANIMAL_NEST',
     'nest-record': 'ANIMAL_NEST_RECORD', 'epidemic-record': 'ANIMAL_EPIDEMIC_RECORD'
   },
-  plant: { 'monitor-site': 'PLANT_SITE', quadrat: 'PLANT_QUADRAT', 'monitor-record': 'PLANT_MONITOR' },
+  plant: {
+    'species-create': 'SPECIES_PLANT_CREATE', 'species-update': 'SPECIES_PLANT_UPDATE',
+    'monitor-site': 'PLANT_SITE', quadrat: 'PLANT_QUADRAT', 'monitor-record': 'PLANT_MONITOR'
+  },
   environment: {
     meteorology: 'ENV_METEOROLOGY', hydrology: 'ENV_HYDROLOGY',
     'water-quality': 'ENV_WATER_QUALITY', station: 'ENV_STATION'
@@ -334,7 +338,7 @@ function assertEditable(record: OfflineRecord) {
 }
 
 export async function updateOfflineRecord(
-  localId: string, changes: Pick<OfflineRecord, 'title' | 'subtitle' | 'payload'>
+  localId: string, changes: Pick<OfflineRecord, 'title' | 'subtitle' | 'payload'>, expectedRevision?: number
 ): Promise<void> {
   const owner = requireAccountScope();
   const key = syncKey(owner, localId);
@@ -345,6 +349,8 @@ export async function updateOfflineRecord(
     const record = (await scopedRecords(owner)).find(item => item.localId === localId);
     if (!record) throw new Error('该暂存已同步或删除，请刷新列表。');
     assertEditable(record);
+    if (expectedRevision !== undefined && expectedRevision !== (record.revision || 0))
+      throw new Error('本机记录已变化，请返回同步中心重新打开。');
     // Audit metadata belongs to the recorded coordinates, never to manual edits.
     if (record.payload.fieldLocationProof && JSON.stringify(surveyPositions(record.apiType, payload))
       === JSON.stringify(surveyPositions(record.apiType, record.payload))) {
@@ -360,7 +366,8 @@ export async function updateOfflineRecord(
     collect(payload);
     const localPreviews = record.localPreviews?.filter(item => urls.has(item.remote));
     const remaining = attachmentCount(payload);
-    const uploaded = Math.max(0, record.attachmentsUploaded
+    const uploaded = record.apiType.startsWith('species-') ? (localPreviews?.length || 0)
+      : Math.max(0, record.attachmentsUploaded
       - Math.max(0, remaining - attachmentCount(record.payload)));
     await storeRecord({ ...record, localPreviews, title: changes.title, subtitle: changes.subtitle, payload,
       revision: (record.revision || 0) + 1, status: 'pending', error: undefined,
@@ -531,6 +538,8 @@ async function pushRecord(record: OfflineRecord, onProgress?: ProgressHandler,
     await uploadLocalFilesInPayload(record.payload, path => {
       assertAccountScope(owner);
       if (automatic && !automatic()) throw new Error('已暂停，请手动确认同步。');
+      if (moduleType.startsWith('SPECIES_') && record.module !== 'environment')
+        return fileApi.uploadFile(path, record.module);
       return fileApi.uploadFile(path);
     }, async (local, remote) => {
       (record.localPreviews ||= []).push({ local, remote });
@@ -563,7 +572,8 @@ async function pushRecord(record: OfflineRecord, onProgress?: ProgressHandler,
     return true;
   } catch (error: any) {
     if (!started) throw error;
-    if (!verifiedRetry && error instanceof RequestBusinessError && error.code === 400) record.awaitingReceipt = false;
+    if (!verifiedRetry && error instanceof RequestBusinessError && (error.code === 400 ||
+        (record.apiType.startsWith('species-') && error.code === 1009001005))) record.awaitingReceipt = false;
     if (accountScope() === owner) {
       record.status = 'failed';
       record.error = errorText(error);

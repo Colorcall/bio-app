@@ -51,6 +51,7 @@ interface Legacy<T> {
 function brief(model: any, note: LocalNote) {
   const base = model.base || model.form || model;
   const value = [
+    base.values?.chineseName,
     base.stationName,
     base.locationName,
     base.surveyLocation,

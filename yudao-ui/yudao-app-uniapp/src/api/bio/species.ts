@@ -1,5 +1,8 @@
 import { request } from '@/utils/request';
 
+import type { SpeciesKind } from '@/utils/species-detail';
+import type { GenusChoice, SpeciesSource } from '@/utils/species-proposal';
+
 /**
  * 动植物名录（物种资料库）接口
  * 对应后端 yudao-module-bio：
@@ -8,6 +11,10 @@ import { request } from '@/utils/request';
  * - 统一搜索 /bio/search/unified
  */
 export const speciesApi = {
+  source: (kind: SpeciesKind, id: number) =>
+    request.get<SpeciesSource>('/app/submission/species/source', { kind, id }, { silent: true }),
+  genera: (kind: SpeciesKind, q: string) =>
+    request.get<GenusChoice[]>('/app/submission/species/genera', { kind, q }, { silent: true }),
   // 动物名录分页
   getAnimalPage: (params: any) => request.get('/bio/species/animals/page', params),
   // 植物名录分页

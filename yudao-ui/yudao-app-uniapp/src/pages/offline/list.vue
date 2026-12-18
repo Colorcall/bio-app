@@ -105,6 +105,7 @@ import { scheduleOnce, localPreview, verifyReceipt } from '@/utils/offline';
 const shelf = ref<InstanceType<typeof DraftShelf>>();
 import { onShow, onHide } from '@dcloudio/uni-app';
 import { getOfflineRecords, hasUnassignedOfflineRecords, updateOfflineRecord, removeOfflineRecord, syncOfflineRecords, checkOnline, type OfflineRecord, type SyncProgress } from '@/utils/offline';
+import { speciesRoute } from '@/utils/species-proposal';
 import { offlineFields, setOfflineField, type OfflineField } from '@/utils/offline-fields';
 import { useAuthStore } from '@/store/auth';
 import { accountScope, assertAccountScope, requireAccountScope } from '@/utils/account-scope';
@@ -229,6 +230,11 @@ const resumePlant = (draft: PlantDraft) => uni.navigateTo({
 });
 const fieldsFor = (record: OfflineRecord) => editing.value === record.localId ? draftFields.value : offlineFields(record.payload);
 function edit(record: OfflineRecord) {
+  if (record.apiType.startsWith('species-') && record.module !== 'environment') {
+    const url = speciesRoute(record.module, record.payload.speciesId) + '&localId=' + encodeURIComponent(record.localId);
+    uni.navigateTo({ url });
+    return;
+  }
   expanded.value = editing.value = record.localId;
   draftTitle.value = record.title; draftSubtitle.value = record.subtitle ?? '';
   draftFields.value = offlineFields(JSON.parse(JSON.stringify(record.payload)));

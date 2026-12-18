@@ -11,6 +11,7 @@ export interface ManagedLayer {
   _visible: boolean;
   _error: string;
   _unsupported: boolean;
+  _disconnected?: boolean;
   drawing?: OverlayDrawing;
   dispose?: () => void;
 }
@@ -41,6 +42,12 @@ export async function prepareOverlay(
   const service = String(info.serviceType || '').toLowerCase();
   const provider = String(info.providerType || '').toLowerCase();
   const geoserver = provider === 'geoserver' || String(ds?.type || '').toLowerCase() === 'geoserver';
+  // A local preview may list configured layers without contacting their remote
+  // GeoServer or requesting tile tickets. Normal builds keep the existing behaviour.
+  if (geoserver && import.meta.env.VITE_APP_GEOSERVER_ENABLED === 'false') {
+    layer._disconnected = true;
+    return;
+  }
   const name = info.layerName?.includes(':') || !info.workspace ? info.layerName : `${info.workspace}:${info.layerName}`;
   const base = String(info.url || ds?.url || '').replace(/\/$/, '');
   const drawing = (options: Omit<OverlayDrawing, 'id' | 'revision' | 'visible'>): OverlayDrawing =>
