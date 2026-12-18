@@ -1,12 +1,14 @@
 package cn.iocoder.yudao.server.appsubmission.service;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.env.dal.mysql.station.EnvironmentalMonitoringStationMapper;
 import cn.iocoder.yudao.module.plant.controller.admin.site.vo.PlantMonitorSiteCreateReqVO;
 import cn.iocoder.yudao.module.plant.service.site.PlantMonitorSiteService;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import cn.iocoder.yudao.server.appsubmission.controller.vo.AppDataSubmissionCreateReqVO;
 import cn.iocoder.yudao.server.appsubmission.controller.vo.AppDataSubmissionReviewReqVO;
+import cn.iocoder.yudao.server.appsubmission.controller.vo.AppDataSubmissionAttachmentReqVO;
 import cn.iocoder.yudao.server.appsubmission.dal.AppDataSubmissionDO;
 import cn.iocoder.yudao.server.appsubmission.dal.AppDataSubmissionMapper;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -47,6 +49,68 @@ class AppDataSubmissionServiceImplTest {
     @org.junit.jupiter.api.AfterEach
     void clearTenant() {
         cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
+    }
+
+    @Test
+    void missingBirdWeatherBlocksPreviewWithoutChangingPendingStatus() throws Exception {
+        Fixture f = fixture();
+        var row = submission("ANIMAL_BIRD", "{\"eventDate\":\"2026-12-17\",\"observer\":\"测试观察员\"}");
+        row.setStatus(0);
+        when(f.mapper.selectById(1L)).thenReturn(row);
+        var blocked = f.service.checkReview(1L);
+        assertEquals(false, blocked.isCanApprove());
+        assertTrue(blocked.getMessage().contains("天气"));
+        assertEquals(0, row.getStatus());
+        row.setPayload("{\"eventDate\":\"2026-12-17\",\"observer\":\"测试观察员\",\"weather\":\"晴\"}");
+        assertTrue(f.service.checkReview(1L).isCanApprove());
+        verify(f.mapper, never()).claimForReview(any());
+        verify(f.mapper, never()).updateById(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void birdApprovalCannotBypassMissingWeatherOrObserver() throws Exception {
+        Fixture f = fixture();
+        var row = submission("ANIMAL_BIRD", "{\"eventDate\":\"2026-12-17\",\"observer\":\"测试观察员\",\"weather\":\"  \"}");
+        row.setStatus(0);
+        when(f.mapper.selectById(1L)).thenReturn(row);
+        when(f.mapper.claimForReview(1L)).thenReturn(1);
+        var error = assertThrows(ServiceException.class, () -> f.service.review(reviewRequest(true, null), 7102L));
+        assertTrue(error.getMessage().contains("天气"));
+        row.setPayload("{\"eventDate\":\"2026-12-17\",\"weather\":\"晴\"}");
+        var blocked = f.service.checkReview(1L);
+        assertEquals(false, blocked.isCanApprove());
+        assertTrue(blocked.getMessage().contains("记录者"));
+        assertThrows(ServiceException.class, () -> f.service.review(reviewRequest(true, null), 7102L));
+        verify(f.mapper, never()).updateById(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void stationMustResolveExactlyOnceAndIsCheckedAgainAtApproval() throws Exception {
+        Fixture f = fixture();
+        var stations = mock(EnvironmentalMonitoringStationMapper.class);
+        setField(f.service, "stationMapper", stations);
+        TenantContextHolder.setTenantId(71L);
+        var row = submission("ENV_METEOROLOGY",
+                "{\"recordDate\":\"2026-12-17 12:00:00\",\"stationName\":\" 模拟站 \"}");
+        row.setStatus(0);
+        when(f.mapper.selectById(1L)).thenReturn(row);
+        when(stations.selectCount(any())).thenReturn(0L, 2L, 1L, 0L);
+        var missing = f.service.checkReview(1L);
+        assertEquals(false, missing.isCanApprove());
+        assertTrue(missing.getMessage().contains("未找到"));
+        var ambiguous = f.service.checkReview(1L);
+        assertEquals(false, ambiguous.isCanApprove());
+        assertTrue(ambiguous.getMessage().contains("同名"));
+        assertTrue(f.service.checkReview(1L).isCanApprove());
+        verify(f.mapper, never()).claimForReview(any());
+        when(f.mapper.claimForReview(1L)).thenReturn(1);
+        var approval = new AppDataSubmissionReviewReqVO();
+        approval.setId(1L);
+        approval.setApproved(true);
+        var error = assertThrows(ServiceException.class, () -> f.service.review(approval, 7102L));
+        assertEquals(1_009_001_005, error.getCode());
+        verify(stations, times(4)).selectCount(any());
+        verify(f.mapper, never()).updateById(any(AppDataSubmissionDO.class));
     }
 
     @Test
@@ -267,6 +331,61 @@ class AppDataSubmissionServiceImplTest {
         verify(fixture.mapper).updateById(captor.capture());
         assertEquals(2, captor.getValue().getStatus());
         assertEquals("坐标缺失", captor.getValue().getReviewComment());
+    }
+
+    @Test
+    void attachmentChangeCannotOverwriteCompletedReview() throws Exception {
+        Fixture fixture = fixture();
+        AppDataSubmissionDO data = submission("PLANT_SITE", "{\"attachmentUrls\":\"blob:old\"}");
+        data.setStatus(0);
+        when(fixture.mapper.selectById(1L)).thenReturn(data);
+        AppDataSubmissionAttachmentReqVO request = attachmentRequest("attachmentUrls");
+        when(fixture.mapper.updatePendingPayload(1L, data.getPayload(),
+                "{\"attachmentUrls\":\"https://example.com/photo.jpg\"}")).thenReturn(0);
+
+        assertThrows(ServiceException.class, () -> fixture.service.replaceAttachment(request));
+        verify(fixture.mapper, never()).updateById(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void attachmentChangeRejectsBusinessField() throws Exception {
+        Fixture fixture = fixture();
+        AppDataSubmissionDO data = submission("PLANT_SITE", "{\"name\":\"Site\"}");
+        data.setStatus(0);
+        when(fixture.mapper.selectById(1L)).thenReturn(data);
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> fixture.service.replaceAttachment(attachmentRequest("name")));
+        assertEquals(1_009_001_006, ex.getCode());
+        verify(fixture.mapper, never()).updateById(any(AppDataSubmissionDO.class));
+    }
+
+    @Test
+    void attachmentChangeSupportsNestedPhotoArrays() throws Exception {
+        Fixture fixture = fixture();
+        String payload = "{\"surveyDetails\":[{\"remarkMedia\":[\"blob:old\",\"https://example.com/keep.jpg\"]}]}";
+        AppDataSubmissionDO data = submission("ANIMAL_BIRD", payload);
+        data.setStatus(0);
+        when(fixture.mapper.selectById(1L)).thenReturn(data);
+        when(fixture.mapper.updatePendingPayload(any(), any(), any())).thenReturn(1);
+
+        fixture.service.replaceAttachment(attachmentRequest("surveyDetails[0].remarkMedia[0]"));
+
+        ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+        verify(fixture.mapper).updatePendingPayload(org.mockito.ArgumentMatchers.eq(1L),
+                org.mockito.ArgumentMatchers.eq(payload), captor.capture());
+        com.fasterxml.jackson.databind.JsonNode photos = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(captor.getValue()).get("surveyDetails").get(0).get("remarkMedia");
+        assertEquals("https://example.com/photo.jpg", photos.get(0).asText());
+        assertEquals("https://example.com/keep.jpg", photos.get(1).asText());
+        verify(fixture.mapper, never()).updateById(any(AppDataSubmissionDO.class));
+    }
+
+    private static AppDataSubmissionAttachmentReqVO attachmentRequest(String path) {
+        AppDataSubmissionAttachmentReqVO request = new AppDataSubmissionAttachmentReqVO();
+        request.setId(1L);
+        request.setPath(path);
+        request.setUrl("https://example.com/photo.jpg");
+        return request;
     }
 
     private static Fixture fixture() throws Exception {
