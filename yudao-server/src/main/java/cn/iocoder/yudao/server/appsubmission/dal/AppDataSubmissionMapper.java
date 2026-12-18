@@ -35,6 +35,13 @@ public interface AppDataSubmissionMapper extends BaseMapperX<AppDataSubmissionDO
                 .set(AppDataSubmissionDO::getStatus, 3));
     }
 
+    default int updatePendingPayload(Long id, String expected, String payload) {
+        return update(null, new LambdaUpdateWrapper<AppDataSubmissionDO>()
+                .eq(AppDataSubmissionDO::getId, id).eq(AppDataSubmissionDO::getStatus, 0)
+                .apply("SHA2(payload, 256) = SHA2({0}, 256)", expected)
+                .set(AppDataSubmissionDO::getPayload, payload));
+    }
+
     default int updatePendingPayload(Long id, String expected, String payload, Long reviewerId) {
         return update(null, new LambdaUpdateWrapper<AppDataSubmissionDO>()
                 .eq(AppDataSubmissionDO::getId, id).eq(AppDataSubmissionDO::getStatus, 0)
