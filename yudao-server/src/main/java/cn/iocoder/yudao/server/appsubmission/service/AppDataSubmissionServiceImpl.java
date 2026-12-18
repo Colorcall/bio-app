@@ -100,6 +100,11 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
             "ANIMAL_NEST_RECORD", "ANIMAL_EPIDEMIC_RECORD", "ENV_METEOROLOGY",
             "ENV_HYDROLOGY", "ENV_WATER_QUALITY", "ENV_STATION"));
 
+    static {
+        SUPPORTED_MODULES.addAll(SpeciesSubmissionService.MODULES);
+    }
+
+    @Resource private SpeciesSubmissionService species;
     @Resource private AppDataSubmissionMapper mapper;
     @Resource private MammalMonitorMapper mammalMonitorMapper;
     @Resource private AdminUserApi adminUserApi;
@@ -149,6 +154,7 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
         data.setSubmitterId(submitterId);
         data.setSubmitterName(userName(submitterId));
         data.setSubmitTime(LocalDateTime.now());
+        if (SpeciesSubmissionService.supports(moduleType)) species.submit(data);
         try {
             mapper.insert(data);
         } catch (DuplicateKeyException duplicate) {
@@ -209,7 +215,45 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
     public AppDataSubmissionRespVO get(Long id) {
         AppDataSubmissionDO data = mapper.selectById(id);
         if (data == null) throw new ServiceException(NOT_FOUND);
-        return toResp(data);
+        AppDataSubmissionRespVO response = toResp(data);
+        if (Integer.valueOf(0).equals(data.getStatus()) && SUPPORTED_MODULES.contains(data.getModuleType())) {
+            response.setEditFields(SubmissionEditor.fields(requestType(data.getModuleType())));
+        }
+        response.setEditHistory(mapper.selectEdits(TenantContextHolder.getRequiredTenantId(), data.getId()));
+        return response;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void edit(AppDataSubmissionEditReqVO reqVO, Long editorId) {
+        if (editorId == null || !validator.validate(reqVO).isEmpty()) {
+            throw new ServiceException(INVALID_PAYLOAD.getCode(), "请核对需要保存的字段和修改说明");
+        }
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        AppDataSubmissionDO data = mapper.lockForEdit(reqVO.getId(), tenantId);
+        if (data == null || !tenantId.equals(data.getTenantId())) throw new ServiceException(NOT_FOUND);
+        if (!Integer.valueOf(0).equals(data.getStatus())) throw new ServiceException(ALREADY_REVIEWED);
+        if (!SubmissionEditor.revision(data).equals(reqVO.getEditVersion())) throw new ServiceException(STALE_PAYLOAD);
+        Class<?> type = requestType(data.getModuleType());
+        List<Map<String, Object>> edits = SubmissionEditor.apply(data, reqVO, type);
+        if ("ANIMAL_MAMMAL".equals(data.getModuleType()) && StrUtil.isBlank(reqVO.getReason())
+                && edits.stream().anyMatch(e -> Arrays.asList("recordCode", "surveyDate", "noteTaker",
+                "surveyLocation", "sampleLinenumber").contains(e.get("path")))) {
+            throw new ServiceException(INVALID_CORRECTION.getCode(), "更改兽类调查识别信息时，请填写修改说明。");
+        }
+        parseAndValidate(data.getPayload(), type);
+        if (SpeciesSubmissionService.supports(data.getModuleType())) {
+            species.amend(data, edits);
+        } else {
+            AppDataSubmissionReviewCheckRespVO check = checkBusiness(data);
+            if (!check.isCanApprove()) throw new ServiceException(DUPLICATE_BUSINESS.getCode(), check.getMessage());
+        }
+        // Do not update the original client request hash. Offline retries must still get their receipt.
+        if (mapper.updatePendingDetails(data, editorId) != 1) throw new ServiceException(STALE_PAYLOAD);
+        if (mapper.appendEdit(tenantId, data.getId(), editorId, userName(editorId),
+                StrUtil.trim(reqVO.getReason()), JsonUtils.toJsonString(edits)) != 1) {
+            throw new ServiceException(INVALID_PAYLOAD.getCode(), "未能保存修改记录，本次修改已取消");
+        }
     }
 
     @Override
@@ -223,12 +267,22 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
             throw new ServiceException(ALREADY_REVIEWED);
         }
         AppDataSubmissionDO data = mapper.selectById(reqVO.getId());
+        // claimForReview holds the lock until commit. A stale decision rolls the claim back.
+        if (reqVO.getEditVersion() != null && !reqVO.getEditVersion().equals(SubmissionEditor.revision(data))) {
+            throw new ServiceException(STALE_PAYLOAD);
+        }
+        boolean catalog = SpeciesSubmissionService.supports(data.getModuleType());
+        if (catalog && (reviewerId == null || reqVO.getEditVersion() == null)) throw new ServiceException(STALE_PAYLOAD);
         Long bizId = null;
         if (reqVO.getApproved()) {
-            AppDataSubmissionReviewCheckRespVO check = checkBusiness(data);
-            if (!check.isCanApprove()) throw new ServiceException(DUPLICATE_BUSINESS.getCode(), check.getMessage());
             try {
-                bizId = dispatch(data.getModuleType(), data.getPayload());
+                if (catalog) {
+                    bizId = species.approve(data);
+                } else {
+                    AppDataSubmissionReviewCheckRespVO check = checkBusiness(data);
+                    if (!check.isCanApprove()) throw new ServiceException(DUPLICATE_BUSINESS.getCode(), check.getMessage());
+                    bizId = dispatch(data.getModuleType(), data.getPayload());
+                }
             } catch (IllegalArgumentException ex) {
                 // The station can also change between validation and the business service lookup.
                 if (!Arrays.asList("ENV_METEOROLOGY", "ENV_HYDROLOGY", "ENV_WATER_QUALITY").contains(data.getModuleType())) throw ex;
@@ -244,7 +298,7 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
         data.setReviewerName(userName(reviewerId));
         data.setReviewTime(LocalDateTime.now());
         data.setReviewComment(reqVO.getComment());
-        mapper.updateById(data);
+        if (mapper.updateById(data) != 1) throw new ServiceException(STALE_PAYLOAD);
     }
 
     @Override
@@ -254,20 +308,7 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
         if (!Integer.valueOf(0).equals(data.getStatus())) throw new ServiceException(ALREADY_REVIEWED);
         try {
             // A preview never claims the row. Approval repeats validation against the latest data.
-            switch (data.getModuleType()) {
-                case "ANIMAL_BIRD":
-                    parseAndValidate(data.getPayload(), monitorSaveReqVO.class);
-                    break;
-                case "ENV_METEOROLOGY":
-                    parseAndValidate(data.getPayload(), EnvMeteorologyRecordCreateReqVO.class);
-                    break;
-                case "ENV_HYDROLOGY":
-                    parseAndValidate(data.getPayload(), EnvHydrologyRecordCreateReqVO.class);
-                    break;
-                case "ENV_WATER_QUALITY":
-                    parseAndValidate(data.getPayload(), EnvWaterQualityRecordCreateReqVO.class);
-                    break;
-            }
+            parseAndValidate(data.getPayload(), requestType(data.getModuleType()));
             return checkBusiness(data);
         } catch (ServiceException invalid) {
             if (!Objects.equals(invalid.getCode(), INVALID_PAYLOAD.getCode())) throw invalid;
@@ -281,6 +322,10 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
     private AppDataSubmissionReviewCheckRespVO checkBusiness(AppDataSubmissionDO data) {
         AppDataSubmissionReviewCheckRespVO result = new AppDataSubmissionReviewCheckRespVO();
         result.setCanApprove(true);
+        if (SpeciesSubmissionService.supports(data.getModuleType())) {
+            species.verify(data);
+            return result;
+        }
         if (!"ANIMAL_MAMMAL".equals(data.getModuleType())) return result;
         MammalMonitorSaveReqVO request = parseAndValidate(data.getPayload(), MammalMonitorSaveReqVO.class);
         Long tenantId = TenantContextHolder.getTenantId();
@@ -370,6 +415,7 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
         if (payload == null) {
             throw new ServiceException(INVALID_PAYLOAD);
         }
+        if (SpeciesSubmissionService.supports(data.getModuleType())) throw new ServiceException(INVALID_ATTACHMENT_PATH);
         setAttachmentValue(payload, reqVO.getPath(), reqVO.getUrl());
         if (mapper.updatePendingPayload(data.getId(), data.getPayload(), JsonUtils.toJsonString(payload)) == 0) {
             throw new ServiceException(ALREADY_REVIEWED.getCode(), "提交数据已变化，请刷新后重试");
@@ -426,6 +472,28 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
             list.set(index, url);
         } else {
             throw new ServiceException(INVALID_ATTACHMENT_PATH);
+        }
+    }
+
+    private Class<?> requestType(String moduleType) {
+        if (SpeciesSubmissionService.supports(moduleType)) return SpeciesFieldsVO.class;
+        switch (moduleType) {
+            case "PLANT_SITE": return PlantMonitorSiteCreateReqVO.class;
+            case "PLANT_QUADRAT": return PlantQuadratCreateReqVO.class;
+            case "PLANT_MONITOR": return PlantMonitorRecordCreateReqVO.class;
+            case "ANIMAL_BIRD": return monitorSaveReqVO.class;
+            case "ANIMAL_MAMMAL": return MammalMonitorSaveReqVO.class;
+            case "ANIMAL_FISH": return FishSurveyEventSaveReqVO.class;
+            case "ANIMAL_AMPHIBIAN": return AmphibSurveyEventSaveReqVO.class;
+            case "ANIMAL_REPTILE": return ReptileSurveyEventSaveReqVO.class;
+            case "ANIMAL_NEST": return NestSaveReqVO.class;
+            case "ANIMAL_NEST_RECORD": return NestRecordSaveReqVO.class;
+            case "ANIMAL_EPIDEMIC_RECORD": return EpidemicRecordSaveReqVO.class;
+            case "ENV_METEOROLOGY": return EnvMeteorologyRecordCreateReqVO.class;
+            case "ENV_HYDROLOGY": return EnvHydrologyRecordCreateReqVO.class;
+            case "ENV_WATER_QUALITY": return EnvWaterQualityRecordCreateReqVO.class;
+            case "ENV_STATION": return EnvironmentalMonitoringStationSaveReqVO.class;
+            default: throw new ServiceException(UNSUPPORTED_MODULE);
         }
     }
 
@@ -539,6 +607,7 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
     @SuppressWarnings("unchecked")
     private AppDataSubmissionRespVO toResp(AppDataSubmissionDO data) {
         AppDataSubmissionRespVO resp = new AppDataSubmissionRespVO();
+        resp.setEditVersion(SubmissionEditor.revision(data));
         resp.setPayloadVersion(DigestUtil.sha256Hex(data.getPayload()));
         resp.setId(data.getId());
         resp.setSubmissionNo(data.getSubmissionNo());

@@ -4,6 +4,10 @@ import { animalFormConfigs } from '@/pages/animal/form-config';
 import { environmentConfigs } from '@/pages/environment/form-config';
 
 const labels: Record<string, string> = {
+  suggestedGenus: '手填属名', genusId: '属编号', chineseName: '中文名称', speciesNameLatin: '拉丁学名', alias: '别名',
+  protectionLevel: '保护级别', endangeredLevel: '濒危等级', morphology: '形态特征',
+  habitat: '生境特征', distributionDescription: '分布', usageInfo: '用途',
+  addedPhotos: '新增图片', part: '图片部位', imageUrl: '图片',
   reportId: '调查活动编号', surveyDate: '调查日期时间', eventDate: '调查日期',
   surveyType: '调查方法', observationMethod: '调查方法', monitorTime: '监测时间',
   monitorUser: '监测人员', remark: '备注', type: '类型', name: '名称', code: '编号',
@@ -46,7 +50,7 @@ export function offlineFields(payload: any): OfflineField[] {
       value.forEach((item, index) => walk(item, [...path, index], [...caption, `第 ${index + 1} 条`]));
     } else if (value && typeof value === 'object') {
       Object.entries(value).forEach(([key, item]) => {
-        if (!key.startsWith('_recording_')) walk(item, [...path, key], [...caption, labels[key] || key]);
+        if (!key.startsWith('_recording_') && key !== 'baseVersion') walk(item, [...path, key], [...caption, labels[key] || key]);
       });
     } else {
       const key = String([...path].reverse().find(item => typeof item === 'string') || '');

@@ -1,11 +1,10 @@
 <template>
   <view>
-    <view class="survey-toggle" @click="panel = !panel">调查点</view>
     <view v-if="panel" class="survey-panel">
-      <view class="survey-heading"><text>调查记录位置</text><text class="close" @click="panel = false">×</text></view>
+      <view class="survey-heading"><text>调查记录位置</text><button class="close" aria-label="关闭调查点" @click="panel = false">×</button></view>
       <picker :range="surveyKinds.map(item => item.name)" :value="kindIndex" @change="changeKind"><view class="kind-select">{{ config.name }} <text>⌄</text></view></picker>
-      <view class="survey-tools"><text>当前加载 {{ records.length }} / {{ total }} 条</text><button size="mini" :disabled="loading" @click="load(true)">刷新</button><switch :checked="visible" @change="setVisibility" color="#28724c" style="transform:scale(.7)" /></view>
-      <text class="source-note">只显示当前账号可查询的正式记录；无有效坐标的记录不会落点。历史坐标系以原资料为准。</text>
+      <view class="survey-tools"><text>已加载 {{ records.length }} / {{ total }} 条</text><button size="mini" :disabled="loading" @click="load(true)">刷新</button><switch :checked="visible" @change="setVisibility" color="#28724c" style="transform:scale(.7)" /></view>
+      <text class="source-note">仅显示本账号可查的正式记录。无有效坐标时不标点，坐标系以原资料为准。</text>
       <view v-if="error" class="survey-error">{{ error }}<text @click="load(true)"> 重试</text></view>
       <scroll-view scroll-y class="survey-records">
         <view v-for="record in records" :key="record.id" class="survey-row" @click="select(record)">
@@ -18,8 +17,8 @@
       <text v-if="loading" class="source-note">正在读取调查记录…</text>
       <button v-if="locatedCount" class="fit-button" @click="fitAll">查看已加载点位范围</button>
     </view>
-    <view v-if="selected" class="survey-summary">
-      <view class="summary-title"><text>{{ surveyRecordTitle(selected) }}</text><text @click="selected = null">×</text></view>
+    <view v-if="selected && !obscured" class="survey-summary">
+      <view class="summary-title"><text>{{ surveyRecordTitle(selected) }}</text><button class="close" aria-label="关闭调查详情" @click="clearSelection">×</button></view>
       <text>{{ config.name }} · {{ surveyRecordCode(selected) }}</text>
       <text>{{ formatFieldDate(surveyRecordDate(selected)) || '日期未填写' }} {{ surveyRecordPerson(selected) }}</text>
       <text v-for="point in points(selected)" :key="point.label">{{ point.label }}：{{ point.lng.toFixed(6) }}, {{ point.lat.toFixed(6) }}</text>
@@ -35,12 +34,17 @@ import type { SurveyDrawing } from '@/utils/map-view';
 import { formatFieldDate } from '@/utils/field-date';
 import { surveyPositions } from '@/utils/survey-location';
 import { surveyKinds, surveyConfig, surveyRecordTitle, surveyRecordCode, surveyRecordDate, surveyRecordPerson, surveyDetailUrl, getSurveyRecord, getSurveyPage } from '@/api/webgis/survey-records';
-const props = defineProps<{ initialKind?: string; recordId?: string }>();
+const props = defineProps<{ open: boolean; obscured: boolean; initialKind?: string; recordId?: string }>();
 const emit = defineEmits<{
+  (e: 'update:open', value: boolean): void;
   (e: 'draw', items: SurveyDrawing[], visible: boolean): void;
   (e: 'focus', points: [number, number][]): void;
 }>();
-const panel = ref(false), selected = ref<any>(null), kind = ref(props.initialKind || 'bird');
+const panel = computed({
+  get: () => props.open,
+  set: (value: boolean) => emit('update:open', value)
+});
+const selected = ref<any>(null), kind = ref(props.initialKind || 'bird');
 const records = ref<any[]>([]), total = ref(0), loading = ref(false), error = ref(''), visible = ref(true);
 const config = computed(() => surveyConfig(kind.value));
 const kindIndex = computed(() => surveyKinds.findIndex(item => item.id === kind.value));
@@ -63,7 +67,12 @@ function pick(id: string) {
   const record = records.value.find(row => String(row.id) === id);
   if (record) { selected.value = record; panel.value = false; }
 }
-defineExpose({ pick });
+function clearSelection() {
+  if (!selected.value) return false;
+  selected.value = null;
+  return true;
+}
+defineExpose({ pick, clearSelection });
 function focus(list: any[]) {
   const locations = list.flatMap(record => points(record).map(p => [p.lat, p.lng] as [number, number]));
   if (!locations.length) return;
@@ -71,8 +80,8 @@ function focus(list: any[]) {
   panel.value = false;
   emit('focus', locations);
 }
-function select(record: any) { selected.value = record; focus([record]); }
-function fitAll() { focus(records.value); }
+function select(record: any) { selected.value = record; panel.value = false; focus([record]); }
+function fitAll() { clearSelection(); focus(records.value); }
 function detail(record: any) { uni.navigateTo({ url: surveyDetailUrl(kind.value, record.id) }); }
 function setVisibility(event: any) { visible.value = !!event.detail.value; draw(); }
 async function load(reset: boolean) {
@@ -108,11 +117,43 @@ onBeforeUnmount(() => { disposed = true; generation++; });
 </script>
 
 <style scoped>
-.survey-toggle { position:absolute; right:30rpx; bottom:calc(530rpx + env(safe-area-inset-bottom,0px)); z-index:1000; background:#fff; color:#27654b; border-radius:22rpx; padding:22rpx 14rpx; font-size:23rpx; box-shadow:0 4rpx 18rpx #0002; }
-.survey-panel { position:absolute; z-index:1003; left:24rpx; right:24rpx; top:calc(116rpx + var(--status-bar-height,0px)); max-height:72vh; background:#fff; border-radius:22rpx; padding:24rpx; box-shadow:0 8rpx 30rpx #0002; }
-.survey-heading,.survey-tools,.row-actions,.summary-title { display:flex; align-items:center; justify-content:space-between; gap:12rpx; }
-.survey-heading,.summary-title { font-size:29rpx; font-weight:700; color:#244d3d; }.close { font-size:38rpx; }.kind-select { display:flex; justify-content:space-between; padding:20rpx; margin:20rpx 0 8rpx; background:#edf4ee; border-radius:12rpx; font-size:27rpx; }
-.survey-tools { font-size:22rpx; color:#657a6c; }.survey-tools button { margin:0; font-size:23rpx; }.source-note { display:block; font-size:22rpx; color:#77877a; line-height:1.6; padding:12rpx 0; }
-.survey-records { height:30vh; }.survey-row { border-bottom:1px solid #eaf0ec; padding:20rpx 0; font-size:22rpx; color:#748177; }.survey-row>text { display:block; overflow-wrap:anywhere; }.survey-title { font-size:27rpx; color:#2a4b3b; margin-bottom:8rpx; }.row-actions { color:#337453; margin-top:14rpx; }.survey-error { color:#a54835; font-size:23rpx; }.survey-empty { text-align:center; padding:40rpx; color:#87948a; }.fit-button { font-size:24rpx; background:#eff5ef; color:#27654b; margin-top:18rpx; }
-.survey-summary { position:absolute; z-index:1002; left:24rpx; right:142rpx; bottom:calc(155rpx + env(safe-area-inset-bottom,0px)); background:white; border-radius:20rpx; padding:24rpx; box-shadow:0 5rpx 24rpx #0002; max-height:35vh; overflow:auto; }.survey-summary>text { display:block; color:#677b6b; font-size:22rpx; margin-top:10rpx; overflow-wrap:anywhere; }.survey-summary button { font-size:24rpx; color:#fff; background:#28724c; margin-top:18rpx; }.summary-title text:first-child { overflow-wrap:anywhere; }
+.survey-panel, .survey-summary {
+  position: absolute; z-index: 3; width: var(--panel-width); max-width: 350px;
+  max-height: calc(100% - var(--map-top) - var(--map-bottom) - 42px);
+  padding: 10px 14px 14px; box-sizing: border-box;
+  background: #fff; border-radius: 16px; box-shadow: 0 4px 26px #15392229;
+  overflow-y: auto; color: #274c39; font-size: 13px;
+}
+.survey-panel { top: calc(var(--map-top) + var(--map-gap)); right: var(--panel-right); }
+.survey-heading, .survey-tools, .row-actions, .summary-title, .kind-select {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+}
+.survey-heading, .summary-title { font-size: 16px; font-weight: 700; }
+.survey-heading .close, .summary-title .close {
+  margin: -4px -8px -4px 0; flex: none; padding: 0;
+  font-size: 23px; line-height: 36px; width: 36px; height: 36px; color: #365b45; background: none;
+}
+button::after { border: none; }
+.kind-select { padding: 9px 12px; margin: 12px 0 5px; background: #edf4ee; border-radius: 9px; font-size: 14px; }
+.survey-tools { color: #4e6956; font-size: 12px; }
+.survey-tools button { flex: none; margin: 0; padding: 0 7px; font-size: 12px; background: #eff5ef; color: #27654b; }
+.source-note { display: block; font-size: 12px; color: #687c6d; padding: 6px 0; line-height: 1.55; }
+.survey-records { height: 29vh; max-height: 300px; }
+.survey-row { border-bottom: 1px solid #eaf0ec; padding: 10px 0; font-size: 12px; color: #627969; }
+.survey-row > text { display: block; overflow-wrap: anywhere; }
+.survey-title { font-size: 14px; font-weight: 600; color: #2a4b3b; margin-bottom: 4px; }
+.row-actions { color: #286949; margin-top: 7px; flex-wrap: wrap; }
+.survey-error { color: #a54835; font-size: 12px; }
+.survey-empty { text-align: center; padding: 20px; color: #697c6e; }
+.fit-button, .survey-summary > button { font-size: 13px; background: #eff5ef; color: #27654b; margin-top: 10px; }
+.survey-summary { right: var(--map-gap); bottom: calc(24px + var(--map-bottom)); max-height: 36%; }
+.survey-summary > text { display: block; color: #587264; font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+.survey-summary > button { color: #fff; background: #28724c; }
+.summary-title text:first-child { overflow-wrap: anywhere; }
+@media (max-height: 660px) {
+  .survey-summary { left: 60px; right: var(--panel-right); width: auto; max-height: 42%; }
+}
+@media (max-height: 440px) and (orientation: landscape) {
+  .survey-summary { max-width: calc(50% - 78px); }
+}
 </style>

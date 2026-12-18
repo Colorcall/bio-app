@@ -1,14 +1,19 @@
 <template>
   <view class="species-lib">
     <view class="lib-header">
-      <view class="seg">
-        <button
-          v-for="tab in tabs"
-          :key="tab.key"
-          :class="{ active: type === tab.key }"
-          @click="switchType(tab.key)"
-        >
-          {{ tab.label }}
+      <view class="catalog-nav">
+        <view class="seg">
+          <button
+            v-for="tab in tabs"
+            :key="tab.key"
+            :class="{ active: type === tab.key }"
+            @click="switchType(tab.key)"
+          >
+            {{ tab.label }}
+          </button>
+        </view>
+        <button v-if="type !== 'classification'" class="catalog-add" @click="openNew">
+          <text>＋</text> 新增{{ kind === "animal" ? "动物" : "植物" }}
         </button>
       </view>
       <view class="search">
@@ -62,7 +67,7 @@
             种 · 已加载 {{ list.length }} 种
           </text>
           <button v-if="selected" @click="chooseNode(null)">清除筛选</button>
-          <text v-else>按分类顺序</text>
+          <button class="to-submissions" @click="openSubmissions">我的提交 ›</button>
         </view>
       </template>
       <view v-else class="tree-kind-tabs">
@@ -296,6 +301,7 @@
 
 <script lang="ts">
 import { computed, defineComponent, ref } from "vue";
+import { speciesRoute } from "@/utils/species-proposal";
 import { speciesApi } from "@/api/bio/species";
 import SpeciesDetailSheet from "@/components/SpeciesDetailSheet.vue";
 import { levelLabel, speciesPhotos } from "@/utils/species-detail";
@@ -556,7 +562,12 @@ export default defineComponent({
       clearSearch,
       quickLabel,
       openDetail,
+      openNew: () => uni.navigateTo({ url: speciesRoute(kind.value) }),
+      openSubmissions: () => uni.navigateTo({ url: "/pages/submission/list" }),
       reload,
+      refreshCatalog: () => {
+        if (!detail.value && !loading.value) return loadPage(true, true);
+      },
       retryLoad: () => loadPage(true, true),
       loadMore: () => loadPage(),
     };
@@ -591,13 +602,42 @@ button::after {
   border-bottom: 1px solid #e0e8da;
   flex-shrink: 0;
 }
+.catalog-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.catalog-nav .catalog-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-shrink: 0;
+  background: #296441;
+  color: #fff;
+  border-radius: 11px;
+  padding: 0 13px;
+  height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.catalog-add text { font-size: 19px; font-weight: 400; }
+.catalog-add:active { background: #204f34; }
+.result-bar .to-submissions {
+  font-size: 12px;
+  color: #2c6742;
+  padding: 4px 0 4px 8px;
+  font-weight: 600;
+}
 .seg {
+  flex: 1;
+  min-width: 0;
   display: flex;
   gap: 4px;
   padding: 4px;
   background: #e9eee4;
   border-radius: 12px;
-  margin-bottom: 12px;
 }
 .seg button {
   flex: 1;

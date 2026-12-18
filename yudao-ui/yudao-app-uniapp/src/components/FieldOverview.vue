@@ -81,7 +81,7 @@ const formatDate = (value: string | number) => {
 const openSubmissions = (status?: number) => uni.navigateTo({ url: '/pages/submission/list' + ([0, 1, 2].includes(status!) ? `?status=${status}` : '') });
 const openOffline = () => uni.navigateTo({ url: '/pages/offline/list' });
 const resumeField = (item: DraftInfo) => {
-  if (item.scope !== accountScope() || !/^\/pages\/(animal\/record|environment\/record|plant\/(site|quadrat|record))(\?|$)/.test(item.path)) return;
+  if (item.scope !== accountScope() || !/^\/pages\/(species\/edit|animal\/record|environment\/record|plant\/(site|quadrat|record))(\?|$)/.test(item.path)) return;
   uni.navigateTo({ url: item.path + (item.path.includes('?') ? '&' : '?') + 'workId=' + encodeURIComponent(item.id) });
 };
 const resumeDraft = (draft: PlantDraft) => uni.navigateTo({ url: `/pages/plant/record?type=${draft.type}&draft=1${draft.editId ? `&id=${draft.editId}` : ''}` });

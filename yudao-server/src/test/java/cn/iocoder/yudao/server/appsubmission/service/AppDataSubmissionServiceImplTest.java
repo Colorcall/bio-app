@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.plant.controller.admin.site.vo.PlantMonitorSiteCr
 import cn.iocoder.yudao.module.plant.service.site.PlantMonitorSiteService;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.server.appsubmission.controller.vo.AppDataSubmissionEditReqVO;
 import cn.iocoder.yudao.server.appsubmission.controller.vo.AppDataSubmissionCreateReqVO;
 import cn.iocoder.yudao.server.appsubmission.controller.vo.AppDataSubmissionReviewReqVO;
 import cn.iocoder.yudao.server.appsubmission.controller.vo.AppDataSubmissionAttachmentReqVO;
@@ -27,6 +28,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -388,6 +393,102 @@ class AppDataSubmissionServiceImplTest {
         return request;
     }
 
+    private static AppDataSubmissionDO pendingEdit() {
+        TenantContextHolder.setTenantId(1L);
+        var row = submission("ANIMAL_BIRD", "{\"observer\":\"甲\",\"weather\":\"晴\",\"eventDate\":\"2026-12-17\","
+                + "\"attachmentUrls\":\"/photo.jpg\",\"surveyDetails\":[{\"sampleCode\":\"A\",\"countAdult\":3}],"
+                + "\"fieldLocationProof\":{\"source\":\"gps\"}}");
+        row.setTenantId(1L);
+        row.setStatus(0);
+        row.setBizTitle("鸟类");
+        row.setClientRequestHash("initial-receipt");
+        return row;
+    }
+
+    private static AppDataSubmissionEditReqVO edits(AppDataSubmissionDO row, String... values) {
+        var req = new AppDataSubmissionEditReqVO();
+        req.setId(row.getId());
+        req.setEditVersion(SubmissionEditor.revision(row));
+        var fields = new java.util.ArrayList<AppDataSubmissionEditReqVO.Change>();
+        for (int i = 0; i < values.length; i += 2) {
+            var change = new AppDataSubmissionEditReqVO.Change();
+            change.setPath(values[i]);
+            change.setValue(values[i + 1]);
+            fields.add(change);
+        }
+        req.setChanges(fields);
+        return req;
+    }
+
+    @Test
+    void editPendingSavesOnlyChangedValuesAndLogsAuthenticatedReviewer() throws Exception {
+        Fixture f = fixture();
+        var row = pendingEdit();
+        when(f.mapper.lockForEdit(1L, 1L)).thenReturn(row);
+        when(f.mapper.updatePendingDetails(row, 7L)).thenReturn(1);
+        when(f.mapper.appendEdit(eq(1L),eq(1L),eq(7L),anyString(),any(),anyString())).thenReturn(1);
+        var request = edits(row, "bizTitle", "更正", "weather", "小雨",
+                "surveyDetails[0].countAdult", "6", "surveyDetails[0].scientificName", "测试鸟种");
+        f.service.edit(request, 7L);
+        assertEquals(0, row.getStatus());
+        assertEquals("initial-receipt", row.getClientRequestHash());
+        assertEquals("更正", row.getBizTitle());
+        assertTrue(row.getPayload().contains("\"countAdult\":6"));
+        assertTrue(row.getPayload().contains("测试鸟种"));
+        assertTrue(row.getPayload().contains("/photo.jpg"));
+        assertTrue(row.getPayload().contains("fieldLocationProof"));
+        assertTrue(!request.getEditVersion().equals(SubmissionEditor.revision(row)));
+        verify(f.mapper).appendEdit(eq(1L),eq(1L),eq(7L),eq("调查员"),isNull(),contains("\"before\":3"));
+        verify(f.mapper, never()).claimForReview(any());
+    }
+
+    @Test
+    void editRejectsOtherTenantAndCompletedAndOutdatedRows() throws Exception {
+        Fixture f = fixture();
+        var row = pendingEdit();
+        when(f.mapper.lockForEdit(1L, 1L)).thenReturn(row);
+        var request = edits(row, "observer", "乙");
+        row.setTenantId(2L);
+        assertThrows(ServiceException.class, () -> f.service.edit(request, 7L));
+        row.setTenantId(1L);
+        for (int status : new int[]{1,2,3}) {
+            row.setStatus(status);
+            assertThrows(ServiceException.class, () -> f.service.edit(request, 7L));
+        }
+        row.setStatus(0);
+        row.setBizSummary("其他人已修改");
+        assertThrows(ServiceException.class, () -> f.service.edit(request, 7L));
+        verify(f.mapper, never()).updatePendingDetails(any(),any());
+    }
+
+    @Test
+    void editBlocksSystemFieldsAttachmentPathsAndBadNumbers() throws Exception {
+        Fixture f = fixture();
+        for (String[] pair : new String[][]{
+                {"tenantId","99"}, {"id","99"}, {"submitterId","99"}, {"attachmentUrls","other"},
+                {"surveyDetails[0].id","1"}, {"surveyDetails[0].countAdult","-1"}, {"surveyDetails[5].countAdult","2"},
+                {"observer","  "}, {"eventDate","2026-02-31"}, {"longitude","180.5"}, {"weather","晴"}
+        }) {
+            var row = pendingEdit();
+            when(f.mapper.lockForEdit(1L, 1L)).thenReturn(row);
+            assertThrows(ServiceException.class, () -> f.service.edit(edits(row, pair), 7L), pair[0]);
+        }
+        verify(f.mapper, never()).updatePendingDetails(any(),any());
+    }
+
+    @Test
+    void staleReviewCannotApproveChangedTitleOrDetails() throws Exception {
+        Fixture f = fixture();
+        var row = pendingEdit();
+        var request = reviewRequest(true, null);
+        request.setEditVersion(SubmissionEditor.revision(row));
+        row.setBizTitle("审核前被修改");
+        when(f.mapper.claimForReview(1L)).thenReturn(1);
+        when(f.mapper.selectById(1L)).thenReturn(row);
+        assertThrows(ServiceException.class, () -> f.service.review(request, 7L));
+        verify(f.mapper, never()).updateById(any(AppDataSubmissionDO.class));
+    }
+
     private static Fixture fixture() throws Exception {
         AppDataSubmissionServiceImpl service = new AppDataSubmissionServiceImpl();
         AppDataSubmissionMapper mapper = mock(AppDataSubmissionMapper.class);
@@ -396,6 +497,7 @@ class AppDataSubmissionServiceImplTest {
         user.setNickname("调查员");
         when(adminUserApi.getUser(any())).thenReturn(user);
         setField(service, "mapper", mapper);
+        when(mapper.updateById(any(AppDataSubmissionDO.class))).thenReturn(1);
         setField(service, "adminUserApi", adminUserApi);
         Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
         setField(service, "validator", validator);

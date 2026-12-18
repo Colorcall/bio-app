@@ -3,6 +3,8 @@ package cn.iocoder.yudao.server.appsubmission.controller.vo;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import cn.iocoder.yudao.server.appsubmission.dal.AppSubmissionEditLog;
+import java.util.List;
 import java.util.Map;
 
 @Data
@@ -13,6 +15,9 @@ public class AppDataSubmissionRespVO {
     private String bizTitle;
     private String bizSummary;
     private Map<String, Object> payload;
+    private String editVersion;
+    private List<AppSubmissionFieldVO> editFields;
+    private List<AppSubmissionEditLog> editHistory;
     private String payloadVersion;
     private Integer status;
     private Long submitterId;

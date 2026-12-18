@@ -6,6 +6,8 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   data?: any;
   header?: any;
+  // Requests during sign-in must not reuse, replace or expire the last account.
+  loginContext?: { tenantId?: number; token?: string };
   silent?: boolean;
 }
 
@@ -32,15 +34,9 @@ export function request<T = any>(options: RequestOptions): Promise<T> {
     ...options.header
   };
 
-  // 注入租户标识 tenant-id（Yudao多租户核心）
-  if (authStore.tenantId) {
-    headers['tenant-id'] = authStore.tenantId.toString();
-  }
-
-  // 注入认证令牌 Bearer Token
-  if (authStore.token) {
-    headers['Authorization'] = `Bearer ${authStore.token}`;
-  }
+  const session = options.loginContext ?? authStore;
+  if (session.tenantId) headers['tenant-id'] = String(session.tenantId);
+  if (session.token) headers['Authorization'] = 'Bearer ' + session.token;
 
   return new Promise((resolve, reject) => {
     uni.request({
@@ -59,6 +55,10 @@ export function request<T = any>(options: RequestOptions): Promise<T> {
           if (result?.code === 0) {
             resolve(result.data as T);
           } else if (result?.code === 401) {
+            if (options.loginContext) {
+              reject(new RequestBusinessError(401, result.msg || '登录未完成，请重试'));
+              return;
+            }
             // 令牌失效/到期，清空登录状态并路由至登录页
             // A late response from the previous login must not clear a newer session.
             if (headers.Authorization && headers.Authorization !== `Bearer ${authStore.token}`) {

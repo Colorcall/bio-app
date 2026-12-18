@@ -33,6 +33,14 @@
       }
     },
     {
+      "path": "pages/species/edit",
+      "style": {
+        "navigationBarTitleText": "物种资料",
+        "navigationBarBackgroundColor": "#ffffff",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
       "path": "pages/plant/site",
       "style": {
         "navigationBarTitleText": "样地管理",

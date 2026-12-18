@@ -45,6 +45,7 @@ class AppDataSubmissionControllerSecurityTest {
         when(gate.hasPermission("app:submission:review")).thenReturn(false);
         assertThrows(AccessDeniedException.class, () -> controller.getPage(new AppDataSubmissionPageReqVO()));
         assertThrows(AccessDeniedException.class, () -> controller.get(1L));
+        assertThrows(AccessDeniedException.class, () -> controller.edit(new AppDataSubmissionEditReqVO()));
         assertThrows(AccessDeniedException.class, () -> controller.review(new AppDataSubmissionReviewReqVO()));
         assertThrows(AccessDeniedException.class, () -> controller.replaceAttachment(new AppDataSubmissionAttachmentReqVO()));
         assertThrows(AccessDeniedException.class, () -> controller.checkReview(1L));
