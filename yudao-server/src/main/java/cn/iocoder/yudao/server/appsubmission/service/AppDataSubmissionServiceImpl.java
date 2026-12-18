@@ -27,6 +27,8 @@ import cn.iocoder.yudao.module.env.controller.admin.hydrology.vo.EnvHydrologyRec
 import cn.iocoder.yudao.module.env.controller.admin.meteorology.vo.EnvMeteorologyRecordCreateReqVO;
 import cn.iocoder.yudao.module.env.controller.admin.station.vo.EnvironmentalMonitoringStationSaveReqVO;
 import cn.iocoder.yudao.module.env.controller.admin.waterquality.vo.EnvWaterQualityRecordCreateReqVO;
+import cn.iocoder.yudao.module.env.dal.dataobject.station.EnvironmentalMonitoringStationDO;
+import cn.iocoder.yudao.module.env.dal.mysql.station.EnvironmentalMonitoringStationMapper;
 import cn.iocoder.yudao.module.env.service.hydrology.EnvHydrologyRecordService;
 import cn.iocoder.yudao.module.env.service.meteorology.EnvMeteorologyRecordService;
 import cn.iocoder.yudao.module.env.service.station.EnvironmentalMonitoringStationService;
@@ -48,6 +50,7 @@ import org.springframework.dao.DuplicateKeyException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.animal.dal.mysql.mammalmonitor.MammalMonitorMapper;
 import cn.iocoder.yudao.module.animal.dal.dataobject.mammalmonitor.MammalMonitorDO;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -116,6 +119,7 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
     @Resource private EnvHydrologyRecordService hydrologyRecordService;
     @Resource private EnvWaterQualityRecordService waterQualityRecordService;
     @Resource private EnvironmentalMonitoringStationService stationService;
+    @Resource private EnvironmentalMonitoringStationMapper stationMapper;
 
     @Override
     public Long create(AppDataSubmissionCreateReqVO reqVO, Long submitterId) {
@@ -225,6 +229,10 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
             if (!check.isCanApprove()) throw new ServiceException(DUPLICATE_BUSINESS.getCode(), check.getMessage());
             try {
                 bizId = dispatch(data.getModuleType(), data.getPayload());
+            } catch (IllegalArgumentException ex) {
+                // The station can also change between validation and the business service lookup.
+                if (!Arrays.asList("ENV_METEOROLOGY", "ENV_HYDROLOGY", "ENV_WATER_QUALITY").contains(data.getModuleType())) throw ex;
+                throw new ServiceException(INVALID_PAYLOAD.getCode(), "环境监测记录无法入库，请核对站点和采集信息后重试。");
             } catch (DuplicateKeyException ex) {
                 // The database constraint also protects concurrent approvals.
                 throw new ServiceException(DUPLICATE_BUSINESS.getCode(), "同类调查记录已存在或刚被其他审核员入库，请刷新核对。当前提交仍保留待审核，未覆盖已有数据。");
@@ -244,7 +252,30 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
         AppDataSubmissionDO data = mapper.selectById(id);
         if (data == null) throw new ServiceException(NOT_FOUND);
         if (!Integer.valueOf(0).equals(data.getStatus())) throw new ServiceException(ALREADY_REVIEWED);
-        return checkBusiness(data);
+        try {
+            // A preview never claims the row. Approval repeats validation against the latest data.
+            switch (data.getModuleType()) {
+                case "ANIMAL_BIRD":
+                    parseAndValidate(data.getPayload(), monitorSaveReqVO.class);
+                    break;
+                case "ENV_METEOROLOGY":
+                    parseAndValidate(data.getPayload(), EnvMeteorologyRecordCreateReqVO.class);
+                    break;
+                case "ENV_HYDROLOGY":
+                    parseAndValidate(data.getPayload(), EnvHydrologyRecordCreateReqVO.class);
+                    break;
+                case "ENV_WATER_QUALITY":
+                    parseAndValidate(data.getPayload(), EnvWaterQualityRecordCreateReqVO.class);
+                    break;
+            }
+            return checkBusiness(data);
+        } catch (ServiceException invalid) {
+            if (!Objects.equals(invalid.getCode(), INVALID_PAYLOAD.getCode())) throw invalid;
+            AppDataSubmissionReviewCheckRespVO result = new AppDataSubmissionReviewCheckRespVO();
+            result.setCanApprove(false);
+            result.setMessage(invalid.getMessage());
+            return result;
+        }
     }
 
     private AppDataSubmissionReviewCheckRespVO checkBusiness(AppDataSubmissionDO data) {
@@ -340,8 +371,9 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
             throw new ServiceException(INVALID_PAYLOAD);
         }
         setAttachmentValue(payload, reqVO.getPath(), reqVO.getUrl());
-        data.setPayload(JsonUtils.toJsonString(payload));
-        mapper.updateById(data);
+        if (mapper.updatePendingPayload(data.getId(), data.getPayload(), JsonUtils.toJsonString(payload)) == 0) {
+            throw new ServiceException(ALREADY_REVIEWED.getCode(), "提交数据已变化，请刷新后重试");
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -358,8 +390,10 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
             tokens.add(matcher.group(1) != null ? matcher.group(1) : Integer.valueOf(matcher.group(2)));
             consumed = matcher.end();
         }
-        if (tokens.isEmpty() || consumed != path.length() || !(tokens.get(tokens.size() - 1) instanceof String)
-                || !ATTACHMENT_FIELDS.contains(tokens.get(tokens.size() - 1))) {
+        int fieldIndex = tokens.size() - 1;
+        if (fieldIndex >= 0 && tokens.get(fieldIndex) instanceof Integer) fieldIndex--;
+        if (fieldIndex < 0 || consumed != path.length() || !(tokens.get(fieldIndex) instanceof String)
+                || !ATTACHMENT_FIELDS.contains(tokens.get(fieldIndex))) {
             throw new ServiceException(INVALID_ATTACHMENT_PATH);
         }
 
@@ -382,10 +416,17 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
                 throw new ServiceException(INVALID_ATTACHMENT_PATH);
             }
         }
-        if (!(current instanceof Map)) {
+        Object last = tokens.get(tokens.size() - 1);
+        if (last instanceof String && current instanceof Map) {
+            ((Map<String, Object>) current).put((String) last, url);
+        } else if (last instanceof Integer && current instanceof List) {
+            List<Object> list = (List<Object>) current;
+            int index = (Integer) last;
+            if (index < 0 || index >= list.size()) throw new ServiceException(INVALID_ATTACHMENT_PATH);
+            list.set(index, url);
+        } else {
             throw new ServiceException(INVALID_ATTACHMENT_PATH);
         }
-        ((Map<String, Object>) current).put((String) tokens.get(tokens.size() - 1), url);
     }
 
     private Long dispatch(String moduleType, String payload) {
@@ -440,7 +481,48 @@ public class AppDataSubmissionServiceImpl implements AppDataSubmissionService {
             String message = violations.iterator().next().getMessage();
             throw new ServiceException(INVALID_PAYLOAD.getCode(), "提交的业务数据校验失败：" + message);
         }
+        // Apply the submission requirements here, without changing unrelated bird import workflows.
+        if (request instanceof monitorSaveReqVO) {
+            monitorSaveReqVO bird = (monitorSaveReqVO) request;
+            if (StrUtil.isBlank(bird.getObserver())) {
+                throw new ServiceException(INVALID_PAYLOAD.getCode(), "观测或记录者不能为空，请核对采集记录。");
+            }
+            if (StrUtil.isBlank(bird.getWeather())) {
+                throw new ServiceException(INVALID_PAYLOAD.getCode(), "天气不能为空。历史资料无法确认时请注明未记录及原因。");
+            }
+        } else if (request instanceof EnvMeteorologyRecordCreateReqVO) {
+            EnvMeteorologyRecordCreateReqVO record = (EnvMeteorologyRecordCreateReqVO) request;
+            requireStation(record.getStationPkId(), record.getStationName(), "气象监测");
+        } else if (request instanceof EnvHydrologyRecordCreateReqVO) {
+            EnvHydrologyRecordCreateReqVO record = (EnvHydrologyRecordCreateReqVO) request;
+            requireStation(record.getStationPkId(), record.getStationName(), "水文监测");
+        } else if (request instanceof EnvWaterQualityRecordCreateReqVO) {
+            EnvWaterQualityRecordCreateReqVO record = (EnvWaterQualityRecordCreateReqVO) request;
+            requireStation(record.getStationPkId(), record.getStationName(), "水质监测");
+        }
         return request;
+    }
+
+    private void requireStation(Long stationId, String name, String type) {
+        QueryWrapper<EnvironmentalMonitoringStationDO> query = new QueryWrapper<EnvironmentalMonitoringStationDO>()
+                .eq("tenant_id", TenantContextHolder.getRequiredTenantId()).eq("station_type", type);
+        if (stationId != null) {
+            query.eq("id", stationId);
+        } else {
+            // Match the station normalization used by the three environmental record services.
+            String normalized = name == null ? "" : name.replace('\u00A0', ' ').replace('\u2007', ' ')
+                    .replace('\u2009', ' ').replace('\u3000', ' ').trim();
+            if (normalized.isEmpty()) {
+                throw new ServiceException(INVALID_PAYLOAD.getCode(), "缺少" + type + "站点，请核对采集记录。");
+            }
+            query.eq("name", normalized);
+        }
+        long matches = stationMapper.selectCount(query);
+        if (matches != 1) {
+            String reason = matches == 0 ? "未找到可用的" + type + "站点，请核对站点名称、类型和访问权限。"
+                    : "有多个同名的" + type + "站点，请先在站点管理中核对重名记录。";
+            throw new ServiceException(INVALID_PAYLOAD.getCode(), reason);
+        }
     }
 
     private String userName(Long userId) {
