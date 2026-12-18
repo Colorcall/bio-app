@@ -72,6 +72,16 @@ public interface LayerService {
     LayerRespVO getLayerByName(String name);
 
     /**
+     * 根据 workspace + layerName 组合键精确查找图层。
+     * 优先于 getLayerByName 使用，避免多 workspace 同名图层时查到错误结果。
+     *
+     * @param workspace GeoServer workspace，可为 null（降级为仅 layerName 查找）
+     * @param layerName GeoServer 图层名（不含 workspace 前缀）
+     * @return 图层，未找到时返回 null
+     */
+    LayerRespVO getLayerByWorkspaceAndLayerName(String workspace, String layerName);
+
+    /**
      * 批量导入图层
      *
      * @param importLayers 导入图层列表

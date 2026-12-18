@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "生物多样性现场监测"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "生物多样性现场监测"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "$string:app_name"
+    },
+    {
+      "name": "field_location",
+      "value": "用于在现场采集和查看地图时获取监测点的位置。"
+    },
+    {
+      "name": "field_recording",
+      "value": "用于在您主动录音时保存动物声音，作为现场监测附件。"
+    }
+  ]
+}

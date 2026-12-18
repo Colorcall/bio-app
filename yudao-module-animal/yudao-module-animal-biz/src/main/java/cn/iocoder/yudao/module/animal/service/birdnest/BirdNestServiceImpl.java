@@ -27,32 +27,20 @@ public class BirdNestServiceImpl implements BirdNestService {
     @Resource
     private BirdNestMapper birdNestMapper;
 
+    @Resource
+    private cn.iocoder.yudao.module.animal.dal.mysql.nest.NestMapper nestMapper;
+
+    @Resource
+    private cn.iocoder.yudao.module.animal.dal.mysql.nestrecord.NestRecordMapper nestRecordMapper;
+
     @Override
     public Long createBirdNest(BirdNestSaveReqVO createReqVO) {
-        // 计算逻辑
-        calculateRates(createReqVO);
-        // 插入
-        BirdNestDO birdNest = BeanUtils.toBean(createReqVO, BirdNestDO.class);
-        if (createReqVO.getAttachmentUrls() != null) {
-            birdNest.setAttachmentUrls(String.join(",", createReqVO.getAttachmentUrls()));
-        }
-        birdNestMapper.insert(birdNest);
-        // 返回
-        return birdNest.getId();
+        throw new IllegalStateException("鸟巢监测统计由单巢调查记录自动汇总，不能手工新增");
     }
 
     @Override
     public void updateBirdNest(BirdNestSaveReqVO updateReqVO) {
-        // 校验存在
-        validateBirdNestExists(updateReqVO.getId());
-        // 计算逻辑
-        calculateRates(updateReqVO);
-        // 更新
-        BirdNestDO updateObj = BeanUtils.toBean(updateReqVO, BirdNestDO.class);
-        if (updateReqVO.getAttachmentUrls() != null) {
-            updateObj.setAttachmentUrls(String.join(",", updateReqVO.getAttachmentUrls()));
-        }
-        birdNestMapper.updateById(updateObj);
+        throw new IllegalStateException("鸟巢监测统计由单巢调查记录自动汇总，不能手工修改");
     }
 
     private void calculateRates(BirdNestSaveReqVO vo) {
@@ -86,10 +74,7 @@ public class BirdNestServiceImpl implements BirdNestService {
 
     @Override
     public void deleteBirdNest(Long id) {
-        // 校验存在
-        validateBirdNestExists(id);
-        // 删除
-        birdNestMapper.deleteById(id);
+        throw new IllegalStateException("鸟巢监测统计由单巢调查记录自动汇总，不能手工删除");
     }
 
     private void validateBirdNestExists(Long id) {
@@ -113,5 +98,125 @@ public class BirdNestServiceImpl implements BirdNestService {
         return birdNestMapper.selectList(new cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX<BirdNestDO>()
                 .likeIfPresent(BirdNestDO::getLocation, pageReqVO.getLocation())
                 .eqIfPresent(BirdNestDO::getMonitorYear, pageReqVO.getMonitorYear()));
+    }
+
+    @Override
+    public void refreshStatistics(String location, Integer monitorYear) {
+        if (location == null || monitorYear == null) {
+            return;
+        }
+        // 1. 该地点所有鸟巢档案
+        List<cn.iocoder.yudao.module.animal.dal.dataobject.nest.NestDO> nests = nestMapper.selectListByLocation(location);
+        List<Long> nestIds = new ArrayList<>();
+        for (cn.iocoder.yudao.module.animal.dal.dataobject.nest.NestDO nest : nests) {
+            nestIds.add(nest.getId());
+        }
+        // 2. 该年度的监测记录
+        List<cn.iocoder.yudao.module.animal.dal.dataobject.nestrecord.NestRecordDO> records =
+                nestRecordMapper.selectListByNestIdsAndYear(nestIds, monitorYear);
+
+        // 3. 每个巢、每个季节只取最新记录，复查不会重复累计。
+        Map<String, cn.iocoder.yudao.module.animal.dal.dataobject.nestrecord.NestRecordDO> latest = new HashMap<>();
+        for (cn.iocoder.yudao.module.animal.dal.dataobject.nestrecord.NestRecordDO record : records) {
+            String season = "winter".equals(record.getSeason()) ? "winter" : "breeding";
+            String key = record.getNestId() + ":" + season;
+            cn.iocoder.yudao.module.animal.dal.dataobject.nestrecord.NestRecordDO previous = latest.get(key);
+            if (previous == null || isLaterRecord(record, previous)) {
+                latest.put(key, record);
+            }
+        }
+        Map<Long, cn.iocoder.yudao.module.animal.dal.dataobject.nest.NestDO> nestMap = new HashMap<>();
+        for (cn.iocoder.yudao.module.animal.dal.dataobject.nest.NestDO nest : nests) {
+            nestMap.put(nest.getId(), nest);
+        }
+        Set<Long> breedingNestIds = new HashSet<>();
+        Set<Long> winterNewNestIds = new HashSet<>();
+        int activeNests = 0;
+        int chickCount = 0;
+        int winterActiveNests = 0;
+        for (cn.iocoder.yudao.module.animal.dal.dataobject.nestrecord.NestRecordDO r : latest.values()) {
+            boolean isWinter = "winter".equals(r.getSeason());
+            if (isWinter) {
+                cn.iocoder.yudao.module.animal.dal.dataobject.nest.NestDO nest = nestMap.get(r.getNestId());
+                boolean isNewWinterNest = !latest.containsKey(r.getNestId() + ":breeding")
+                        && nest != null && Objects.equals(nest.getFirstFoundYear(), monitorYear);
+                if (isNewWinterNest) {
+                    winterNewNestIds.add(r.getNestId());
+                }
+                if (isNewWinterNest && Boolean.TRUE.equals(r.getIsOccupied())) {
+                    winterActiveNests++;
+                }
+            } else {
+                // 繁殖季（默认 breeding 或 null）
+                breedingNestIds.add(r.getNestId());
+                if (Boolean.TRUE.equals(r.getIsOccupied())) {
+                    activeNests++;
+                }
+                if (r.getChickCount() != null) {
+                    chickCount += r.getChickCount();
+                }
+            }
+        }
+        int totalNests = breedingNestIds.size();
+        int winterSupplement = winterNewNestIds.size();
+
+        // 4. upsert 年度地点汇总
+        BirdNestDO summary = birdNestMapper.selectByLocationAndYear(location, monitorYear);
+        boolean isNew = summary == null;
+        if (isNew) {
+            // 无任何监测记录则不创建空汇总行
+            if (totalNests == 0 && winterSupplement == 0) {
+                return;
+            }
+            summary = new BirdNestDO();
+            summary.setLocation(location);
+            summary.setMonitorYear(monitorYear);
+        }
+        summary.setTotalNests(totalNests);
+        summary.setActiveNests(activeNests);
+        summary.setChickCount(chickCount);
+        // 冬季字段由单巢冬季记录自动聚合（不再手填）
+        summary.setWinterSupplement(winterSupplement);
+        summary.setWinterActiveNests(winterActiveNests);
+        // 营巢率
+        summary.setNestingRate(totalNests > 0
+                ? BigDecimal.valueOf(activeNests).multiply(BigDecimal.valueOf(100))
+                    .divide(BigDecimal.valueOf(totalNests), 2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO);
+        // 巢均幼鸟
+        summary.setAvgChicksPerNest(activeNests > 0
+                ? BigDecimal.valueOf(chickCount).divide(BigDecimal.valueOf(activeNests), 1, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO);
+        // 累计 = 繁殖季 + 冬季
+        int cumuNests = totalNests + winterSupplement;
+        int cumuActive = activeNests + winterActiveNests;
+        summary.setTotalCumulativeNests(cumuNests);
+        summary.setTotalCumulativeActive(cumuActive);
+        summary.setTotalNestingRate(cumuNests > 0
+                ? BigDecimal.valueOf(cumuActive).multiply(BigDecimal.valueOf(100))
+                    .divide(BigDecimal.valueOf(cumuNests), 2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO);
+
+        if (isNew) {
+            birdNestMapper.insert(summary);
+        } else {
+            birdNestMapper.updateById(summary);
+        }
+    }
+
+    private boolean isLaterRecord(
+            cn.iocoder.yudao.module.animal.dal.dataobject.nestrecord.NestRecordDO candidate,
+            cn.iocoder.yudao.module.animal.dal.dataobject.nestrecord.NestRecordDO current) {
+        if (candidate.getMonitorDate() != null && current.getMonitorDate() != null) {
+            int compare = candidate.getMonitorDate().compareTo(current.getMonitorDate());
+            if (compare != 0) {
+                return compare > 0;
+            }
+        } else if (candidate.getMonitorDate() != null) {
+            return true;
+        } else if (current.getMonitorDate() != null) {
+            return false;
+        }
+        return candidate.getId() != null && (current.getId() == null || candidate.getId() > current.getId());
     }
 }

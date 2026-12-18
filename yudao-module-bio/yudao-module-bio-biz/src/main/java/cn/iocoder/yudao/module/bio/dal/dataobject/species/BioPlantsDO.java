@@ -23,6 +23,9 @@ import lombok.ToString;
 @ToString(callSuper = true)
 public class BioPlantsDO extends BaseDO {
 
+    @TableField(exist = false)
+    private Boolean classificationIncomplete;
+
     /**
      * 植物ID
      */

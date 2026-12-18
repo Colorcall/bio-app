@@ -31,8 +31,9 @@ public interface PlantMonitorSiteService {
      * 删除监测点位
      *
      * @param id 编号
+     * @param cascade 是否同步删除该样地下的样方数据
      */
-    void deleteSite(Long id);
+    void deleteSite(Long id, Boolean cascade);
 
     /**
      * 获得监测点位
@@ -65,6 +66,15 @@ public interface PlantMonitorSiteService {
      * @return 监测点位列表
      */
     List<PlantMonitorSiteDO> getSiteList(PlantMonitorSiteExportReqVO exportReqVO);
+
+    /**
+     * 导入植物样地列表
+     *
+     * @param importList 导入列表
+     * @param updateSupport 是否支持更新
+     * @return 导入结果
+     */
+    PlantMonitorSiteImportRespVO importSiteList(List<PlantMonitorSiteImportExcelVO> importList, boolean updateSupport);
 
     /**
      * 校验监测点位的编码唯一性

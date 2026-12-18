@@ -18,12 +18,19 @@
         <!-- 1. 机构/多租户选择 -->
         <view class="input-item">
           <text class="input-label">所属监测机构 (多租户)</text>
-          <picker :value="tenantIndex" :range="tenantNames" @change="onTenantChange">
+          <picker v-if="tenantNames.length > 0" :value="tenantIndex" :range="tenantNames" @change="onTenantChange">
             <view class="picker-selector">
               <text class="picker-text">{{ selectedTenant ? selectedTenant.name : '请选择调查机构...' }}</text>
               <text class="arrow">▼</text>
             </view>
           </picker>
+          <view v-else class="picker-selector picker-unavailable" @click="loadTenants">
+            <text class="picker-text picker-state">
+              {{ tenantLoading ? '正在加载调查机构...' : '机构列表加载失败' }}
+            </text>
+            <text v-if="!tenantLoading" class="retry-action">重试</text>
+          </view>
+          <text v-if="tenantError" class="input-hint">{{ tenantError }}</text>
         </view>
 
         <!-- 2. 账号 -->
@@ -42,17 +49,22 @@
         <button class="login-btn" hover-class="btn-hover" @click="handleLogin" :loading="loading">
           安全登录
         </button>
+        <button class="trial-entry" :disabled="loading" @click="openTrial">离线试采 · 动物 / 植物 / 环境</button>
+        <text class="trial-hint">无网络可试填、拍照和定位。试采只保存在本机。</text>
       </view>
     </view>
     
-    <!-- 底部版权或技术支持 -->
-    <text class="footer-text">生物多样性现场监测管理平台 (v1.0.0)</text>
+    <view class="footer-text">
+      <text>生物多样性现场监测管理平台</text>
+      <text class="build-info" selectable>{{ platform }} · v{{ build.version }} · 构建 {{ build.code }} · {{ build.revision ? '提交 ' + build.revision : '源码快照' }}</text>
+    </view>
   </view>
 </template>
 
 <script lang="ts">
 import { defineComponent, ref, onMounted } from 'vue';
 import { useAuthStore } from '@/store/auth';
+import { accountScope } from '@/utils/account-scope';
 import { request } from '@/utils/request';
 
 export default defineComponent({
@@ -72,48 +84,73 @@ export default defineComponent({
     const tenantIndex = ref(0);
     const selectedTenant = ref<{ id: number; name: string } | null>(null);
     const tenantLoading = ref(false);
+    const tenantError = ref('');
+
+    const openTrial = () => {
+      if (loading.value) return;
+      uni.navigateTo({ url: '/pages/offline/trial' });
+    };
 
     const loadTenants = async () => {
+      if (tenantLoading.value || accountScope()) return;
       tenantLoading.value = true;
+      tenantError.value = '';
       try {
         const list = await request.get<Array<{ id: number; name: string; logo?: string }>>(
-          '/system/tenant/simple-list'
+          '/system/tenant/simple-list', undefined, { silent: true }
         );
         tenants.value = Array.isArray(list) ? list : [];
         tenantNames.value = tenants.value.map(t => t.name);
         if (tenants.value.length > 0) {
-          selectedTenant.value = tenants.value[0];
+          const storedTenantIndex = tenants.value.findIndex(t => String(t.id) === String(authStore.tenantId));
+          tenantIndex.value = storedTenantIndex >= 0 ? storedTenantIndex : 0;
+          selectedTenant.value = tenants.value[tenantIndex.value];
           authStore.setTenants(tenants.value);
           authStore.setTenantId(selectedTenant.value.id);
         } else {
           selectedTenant.value = null;
-          uni.showToast({ title: '后端未配置可用租户', icon: 'none' });
+          authStore.setTenantId(null);
+          tenantError.value = '后端未配置可用机构，请联系管理员';
         }
       } catch (e) {
         console.error('加载租户列表失败:', e);
         tenants.value = [];
         tenantNames.value = [];
         selectedTenant.value = null;
+        tenantError.value = (authStore.tenantName ? '上次机构 ' + authStore.tenantName + '。' : '') +
+          '暂时无法获取机构，请联网重试。';
       } finally {
         tenantLoading.value = false;
       }
     };
 
     onMounted(() => {
+      // A failed tenant lookup must never reset the owner of offline data.
+      if (accountScope()) {
+        uni.reLaunch({ url: '/pages/index/index' });
+        return;
+      }
       loadTenants();
-      // 预填默认演示账号密码方便现场演示
-      form.value.username = 'admin';
-      form.value.password = 'admin123';
     });
 
     const onTenantChange = (e: any) => {
-      const idx = e.detail.value;
+      const idx = Number(e.detail.value);
+      const tenant = tenants.value[idx];
+      if (!tenant) return;
       tenantIndex.value = idx;
-      selectedTenant.value = tenants.value[idx];
-      authStore.setTenantId(selectedTenant.value.id);
+      selectedTenant.value = tenant;
+      authStore.setTenantId(tenant.id);
     };
 
     const handleLogin = async () => {
+      if (loading.value) return;
+      if (!selectedTenant.value) {
+        uni.showToast({
+          title: '请先加载并选择所属监测机构',
+          icon: 'none'
+        });
+        return;
+      }
       if (!form.value.username || !form.value.password) {
         uni.showToast({
           title: '请输入账号和密码',
@@ -131,6 +168,7 @@ export default defineComponent({
         });
 
         // 保存登录凭证
+        authStore.setUserInfo(null);
         authStore.setToken(data.accessToken, data.refreshToken);
         
         // 2. 发起获取用户权限及详情请求
@@ -155,21 +193,37 @@ export default defineComponent({
           });
         }, 1200);
       } catch (err) {
-        console.error('登录失败详情:', err);
+        if (!accountScope()) authStore.clearAuth();
       } finally {
         loading.value = false;
       }
     };
 
+    let platform = __FIELD_BUILD__.platform;
+    // Generic app builds use one resource set on both runtime platforms.
+    // #ifdef APP-PLUS
+    if (platform === 'App') {
+      try {
+        const os = uni.getSystemInfoSync().platform;
+        if (os === 'ios') platform = 'iOS';
+        if (os === 'android') platform = 'Android';
+      } catch { /* Keep login available even when the device API is not ready. */ }
+    }
+    // #endif
     return {
+      build: __FIELD_BUILD__,
+      platform,
       form,
       loading,
       tenants,
       tenantNames,
       tenantIndex,
       selectedTenant,
+      tenantLoading,
+      tenantError,
+      loadTenants,
       onTenantChange,
-      handleLogin
+      openTrial, handleLogin
     };
   }
 });
@@ -179,8 +233,10 @@ export default defineComponent({
 .login-container {
   position: relative;
   width: 100vw;
-  height: 100vh;
-  overflow: hidden;
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: calc(30rpx + env(safe-area-inset-top)) 0 calc(56rpx + env(safe-area-inset-bottom));
+  overflow-x: hidden;
   background-color: #e8e8e8;
   display: flex;
   flex-direction: column;
@@ -190,6 +246,8 @@ export default defineComponent({
 
 .header-bg {
   position: absolute;
+  pointer-events: none;
+  overflow: hidden;
   top: 0;
   left: 0;
   width: 100%;
@@ -292,6 +350,30 @@ export default defineComponent({
   color: #2c3e50;
 }
 
+.picker-unavailable {
+  border-style: dashed;
+  cursor: pointer;
+}
+
+.picker-state {
+  color: #7f8c8d;
+}
+
+.retry-action {
+  flex-shrink: 0;
+  margin-left: 20rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #2e7d32;
+}
+
+.input-hint {
+  margin-top: 10rpx;
+  font-size: 22rpx;
+  line-height: 1.5;
+  color: #c0392b;
+}
+
 .arrow {
   font-size: 20rpx;
   color: #2e7d32;
@@ -329,8 +411,15 @@ export default defineComponent({
 .footer-text {
   position: relative;
   z-index: 2;
-  margin-top: 40rpx;
-  font-size: 22rpx;
-  color: #7f8c8d;
+  margin-top: 32rpx;
+  max-width: 94%;
+  text-align: center;
+  font-size: 23rpx;
+  line-height: 1.6;
+  color: #53645e;
 }
+.build-info { display: block; overflow-wrap: anywhere; }
+.trial-entry { margin-top: 22rpx; color: #1c634a; background: #e8f4ec; font-size: 27rpx; font-weight: 600; border-radius: 16rpx; line-height: 78rpx; }
+.trial-entry::after { border: 0; }
+.trial-hint { display: block; color: #536b63; font-size: 23rpx; line-height: 1.6; margin-top: 14rpx; }
 </style>

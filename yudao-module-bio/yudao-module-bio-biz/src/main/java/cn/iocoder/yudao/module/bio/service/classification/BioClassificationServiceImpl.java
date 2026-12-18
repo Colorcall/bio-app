@@ -16,8 +16,10 @@ import lombok.extern.slf4j.Slf4j;
 import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -36,11 +38,72 @@ public class BioClassificationServiceImpl implements BioClassificationService {
 
     @Override
     public Long createClassification(BioClassificationCreateReqVO createReqVO) {
-        // 插入
         BioClassificationDO classification = BioClassificationConvert.INSTANCE.convert(createReqVO);
+        prepareClassificationForCreate(classification);
         classificationMapper.insert(classification);
-        // 返回
         return classification.getId();
+    }
+
+    /**
+     * 新增子分类时，分类类型和门纲目科属路径必须由父节点决定，不能信任前端传入值。
+     * 这样既可避免动物节点被误存成“植物分类”，也能保证级联检索字段完整。
+     */
+    private void prepareClassificationForCreate(BioClassificationDO classification) {
+        Long parentId = classification.getParentId();
+        if (parentId == null || parentId == 0L) {
+            return;
+        }
+
+        BioClassificationDO parent = classificationMapper.selectById(parentId);
+        if (parent == null) {
+            throw exception(CLASSIFICATION_NOT_EXISTS);
+        }
+        if (parent.getGenus() != null && !parent.getGenus().isEmpty()) {
+            throw new IllegalArgumentException("属级分类下不能继续新增分类节点");
+        }
+
+        // 子节点必须继承父节点的分类类型，杜绝前端默认值造成跨类型脏数据。
+        classification.setType(parent.getType());
+
+        // 优先继承父节点已有路径；再沿父链补齐，可兼容历史节点路径字段不完整的情况。
+        classification.setPhylum(parent.getPhylum());
+        classification.setClazz(parent.getClazz());
+        classification.setOrderName(parent.getOrderName());
+        classification.setFamily(parent.getFamily());
+        classification.setGenus(parent.getGenus());
+
+        List<BioClassificationDO> ancestors = new ArrayList<>();
+        Set<Long> visitedIds = new HashSet<>();
+        BioClassificationDO current = parent;
+        while (current != null && current.getId() != null && visitedIds.add(current.getId())) {
+            ancestors.add(0, current);
+            Long currentParentId = current.getParentId();
+            if (currentParentId == null || currentParentId == 0L) {
+                break;
+            }
+            current = classificationMapper.selectById(currentParentId);
+        }
+        for (BioClassificationDO ancestor : ancestors) {
+            applyClassificationLevel(classification, ancestor.getName());
+        }
+        applyClassificationLevel(classification, classification.getName());
+    }
+
+    private void applyClassificationLevel(BioClassificationDO classification, String name) {
+        if (name == null || name.isEmpty()) {
+            return;
+        }
+        if (name.endsWith("门")) {
+            classification.setPhylum(name);
+        } else if (name.endsWith("纲")) {
+            classification.setClazz(name);
+        } else if (name.endsWith("目")) {
+            classification.setOrderName(name);
+        } else if (name.endsWith("科")) {
+            classification.setFamily(name);
+        } else if (name.endsWith("属")) {
+            classification.setGenus(name);
+        }
     }
 
     @Override

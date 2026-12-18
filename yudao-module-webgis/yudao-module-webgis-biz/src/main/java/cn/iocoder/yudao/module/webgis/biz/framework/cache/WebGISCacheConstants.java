@@ -59,6 +59,18 @@ public interface WebGISCacheConstants {
      */
     String MAP_SETTING_DEFAULT = "webgis:mapsetting:default";
 
+    /**
+     * GeoServer 瓦片缓存
+     * 格式: webgis:geoserver:tile:{tenantId}:{datasourceId}:{service}:{hash}
+     */
+    String GEOSERVER_TILE = "webgis:geoserver:tile";
+
+    /**
+     * GeoServer Capabilities 解析结果缓存
+     * 格式: webgis:geoserver:capabilities:{tenantId}:{datasourceId}:{service}
+     */
+    String GEOSERVER_CAPABILITIES = "webgis:geoserver:capabilities";
+
     // ========== 缓存 TTL (秒) ==========
     
     /**
@@ -84,4 +96,14 @@ public interface WebGISCacheConstants {
      * 列表可能因新增/删除而变化，缓存时间较短
      */
     long LIST_CACHE_TTL_SECONDS = 5 * 60;
+
+    /**
+     * GeoServer 瓦片缓存 TTL: 5 分钟
+     */
+    long GEOSERVER_TILE_CACHE_TTL_SECONDS = 5 * 60;
+
+    /**
+     * GeoServer Capabilities 缓存 TTL: 10 分钟
+     */
+    long GEOSERVER_CAPABILITIES_CACHE_TTL_SECONDS = 10 * 60;
 }

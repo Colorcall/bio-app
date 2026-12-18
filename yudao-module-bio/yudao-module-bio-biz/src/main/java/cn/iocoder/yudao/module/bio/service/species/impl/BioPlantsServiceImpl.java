@@ -15,6 +15,8 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.infra.api.file.FileApi;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import cn.iocoder.yudao.module.bio.dal.mysql.species.SpeciesCatalogMapper;
+import cn.iocoder.yudao.module.bio.controller.admin.species.vo.SpeciesCatalogFacetVO;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
@@ -49,6 +51,9 @@ import static cn.iocoder.yudao.module.bio.enums.ErrorCodeConstants.PLANTS_NOT_EX
 public class BioPlantsServiceImpl implements BioPlantsService {
 
     private static final Logger logger = LoggerFactory.getLogger(BioPlantsServiceImpl.class);
+
+    @Resource
+    private SpeciesCatalogMapper speciesCatalogMapper;
 
     @Resource
     private BioPlantsMapper plantsMapper;
@@ -198,47 +203,16 @@ public class BioPlantsServiceImpl implements BioPlantsService {
     }
 
     @Override
-    public PageResult<BioPlantsDO> getPlantsPage(BioPlantsPageReqVO pageReqVO) {
-        // 如果有分类筛选条件，使用带JOIN的查询
-        if (hasClassificationFilter(pageReqVO)) {
-            int offset = (pageReqVO.getPageNo() - 1) * pageReqVO.getPageSize();
-            java.time.LocalDateTime startTime = null;
-            java.time.LocalDateTime endTime = null;
-            if (pageReqVO.getCreateTime() != null && pageReqVO.getCreateTime().length >= 2) {
-                startTime = pageReqVO.getCreateTime()[0];
-                endTime = pageReqVO.getCreateTime()[1];
-            }
-            List<BioPlantsDO> list = plantsMapper.selectPageWithFilter(
-                    pageReqVO.getChineseName(),
-                    pageReqVO.getSpeciesNameLatin(),
-                    pageReqVO.getPhylumName(),
-                    pageReqVO.getClassName(),
-                    pageReqVO.getOrderName(),
-                    pageReqVO.getFamilyName(),
-                    pageReqVO.getGenusName(),
-                    startTime, endTime,
-                    pageReqVO.getImageFirst(),
-                    offset, pageReqVO.getPageSize());
-            Long total = plantsMapper.selectCountWithFilter(
-                    pageReqVO.getChineseName(),
-                    pageReqVO.getSpeciesNameLatin(),
-                    pageReqVO.getPhylumName(),
-                    pageReqVO.getClassName(),
-                    pageReqVO.getOrderName(),
-                    pageReqVO.getFamilyName(),
-                    pageReqVO.getGenusName(),
-                    startTime, endTime);
-            return new PageResult<>(list, total);
-        }
-        return plantsMapper.selectPage(pageReqVO);
+    public PageResult<BioPlantsDO> getPlantsPage(BioPlantsPageReqVO req) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        int offset = Math.max(0, (req.getPageNo() - 1) * req.getPageSize());
+        return new PageResult<>(speciesCatalogMapper.selectPlants(req, tenantId, offset),
+                speciesCatalogMapper.count("plant", req, tenantId));
     }
 
-    private boolean hasClassificationFilter(BioPlantsPageReqVO pageReqVO) {
-        return (pageReqVO.getPhylumName() != null && !pageReqVO.getPhylumName().isEmpty())
-                || (pageReqVO.getClassName() != null && !pageReqVO.getClassName().isEmpty())
-                || (pageReqVO.getOrderName() != null && !pageReqVO.getOrderName().isEmpty())
-                || (pageReqVO.getFamilyName() != null && !pageReqVO.getFamilyName().isEmpty())
-                || (pageReqVO.getGenusName() != null && !pageReqVO.getGenusName().isEmpty());
+    @Override
+    public List<SpeciesCatalogFacetVO> getPlantsFacets(BioPlantsPageReqVO req) {
+        return speciesCatalogMapper.facets("plant", req, TenantContextHolder.getRequiredTenantId());
     }
 
     @Override

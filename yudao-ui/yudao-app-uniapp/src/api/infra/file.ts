@@ -1,35 +1,49 @@
 import { useAuthStore } from '@/store/auth';
-import { envConfig } from '@/config';
-
-// 统一从环境配置取地址，避免硬编码 127.0.0.1 导致真机/小程序上传失败
-const BASE_URL = envConfig.baseUrl + '/admin-api';
+import { buildAdminApiUrl } from '@/config';
 
 export const fileApi = {
-  uploadFile: (filePath: string): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const authStore = useAuthStore();
-      
-      let finalUrl = BASE_URL + '/infra/file/upload';
-      // #ifdef H5
-      if (import.meta.env.MODE === 'development') {
-        finalUrl = '/admin-api/infra/file/upload';
+  uploadFile: async (filePath: string): Promise<string> => {
+    const { token, tenantId } = useAuthStore();
+    let temporaryUrl = '';
+    // H5 暂存附件保存的是文件内容，上传前恢复为可供 uni.uploadFile 读取的 URL。
+    // #ifdef H5
+    if (filePath.startsWith('data:')) {
+      const blob = await fetch(filePath).then(response => response.blob());
+      temporaryUrl = URL.createObjectURL(blob);
+      filePath = temporaryUrl;
+    }
+    // #endif
+    try {
+    return await new Promise<string>((resolve, reject) => {
+      let finalUrl: string;
+      try {
+        finalUrl = buildAdminApiUrl('/infra/file/upload');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '后端地址配置错误';
+        uni.showToast({ title: message, icon: 'none', duration: 3500 });
+        reject(error);
+        return;
       }
-      // #endif
 
       uni.uploadFile({
         url: finalUrl,
         filePath,
         name: 'file',
+        timeout: 20000,
         header: {
-          'Authorization': 'Bearer ' + authStore.token,
-          'tenant-id': authStore.tenantId?.toString()
+          'Authorization': 'Bearer ' + token,
+          'tenant-id': tenantId?.toString()
         },
         success: (res) => {
           if (res.statusCode === 200) {
             try {
               const data = JSON.parse(res.data);
               if (data.code === 0) {
-                resolve(data.data); // data.data is the URL string
+                if (typeof data.data !== 'string' || !/^https?:\/\//.test(data.data)) {
+                  reject(new Error('上传未返回有效图片地址，请重试；本地附件仍保留。'));
+                  return;
+                }
+                resolve(data.data);
               } else {
                 reject(new Error(data.msg));
               }
@@ -45,5 +59,10 @@ export const fileApi = {
         }
       });
     });
+    } finally {
+      // #ifdef H5
+      if (temporaryUrl) URL.revokeObjectURL(temporaryUrl);
+      // #endif
+    }
   }
 };

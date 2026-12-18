@@ -155,6 +155,16 @@ public interface GeoServerClient {
     ResponseEntity<byte[]> getStyle(String baseUrl, String username, String password, String styleName);
 
     /**
+     * 快速健康检查：以 3 秒超时调用 GetCapabilities，适用于 /ping 端点。
+     *
+     * @param baseUrl  GeoServer 基础地址
+     * @param username 用户名
+     * @param password 密码
+     * @return HTTP 状态码（2xx 表示可达）
+     */
+    int ping(String baseUrl, String username, String password);
+
+    /**
      * 执行空间查询 (WFS GetFeature with spatial filter)
      *
      * @param baseUrl         GeoServer 基础地址

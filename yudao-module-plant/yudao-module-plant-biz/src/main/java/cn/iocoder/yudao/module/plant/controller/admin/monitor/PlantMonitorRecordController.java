@@ -172,27 +172,36 @@ public class PlantMonitorRecordController {
     @GetMapping("/download-template")
     @Operation(summary = "下载植物监测记录导入模板")
     @Parameter(name = "type", description = "监测类型：1-乔木层，2-灌木层，3-草本层", required = true, example = "1")
+    @Parameter(name = "siteId", description = "样地ID，用于预填充样地信息", example = "1")
     @PreAuthorize("@ss.hasPermission('plant:monitor-record:query')")
     public void downloadTemplate(@RequestParam("type") Integer type,
+            @RequestParam(value = "siteId", required = false) Long siteId,
             HttpServletResponse response) throws IOException {
         // 确保返回 Excel 文件的 Content-Type
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        // 使用“导入 VO”生成模板，确保列头与实际导入解析字段完全一致
+        // 使用"导入 VO"生成模板，确保列头与实际导入解析字段完全一致
+        // 如果有 siteId，则预填充样地信息
         switch (type) {
             case 1: // 乔木层
+                List<PlantMonitorRecordTreeImportVO> treeData = siteId != null
+                        ? createTreeTemplateDataWithSite(siteId)
+                        : createTreeTemplateData();
                 ExcelUtils.write(response, "乔木层_监测记录导入模板.xlsx", "数据",
-                        PlantMonitorRecordTreeImportVO.class,
-                        java.util.Collections.emptyList());
+                        PlantMonitorRecordTreeImportVO.class, treeData);
                 break;
             case 2: // 灌木层
+                List<PlantMonitorRecordShrubImportVO> shrubData = siteId != null
+                        ? createShrubTemplateDataWithSite(siteId)
+                        : createShrubTemplateData();
                 ExcelUtils.write(response, "灌木层_监测记录导入模板.xlsx", "数据",
-                        PlantMonitorRecordShrubImportVO.class,
-                        java.util.Collections.emptyList());
+                        PlantMonitorRecordShrubImportVO.class, shrubData);
                 break;
             case 3: // 草本层
+                List<PlantMonitorRecordHerbImportVO> herbData = siteId != null
+                        ? createHerbTemplateDataWithSite(siteId)
+                        : createHerbTemplateData();
                 ExcelUtils.write(response, "草本层_监测记录导入模板.xlsx", "数据",
-                        PlantMonitorRecordHerbImportVO.class,
-                        java.util.Collections.emptyList());
+                        PlantMonitorRecordHerbImportVO.class, herbData);
                 break;
             default:
                 throw new IllegalArgumentException("不支持的监测类型: " + type);
@@ -334,6 +343,59 @@ public class PlantMonitorRecordController {
         herbVO.setMaxHeight(new BigDecimal("25.0"));
         herbVO.setAvgHeight(new BigDecimal("20.0"));
         herbVO.setPhenology("抽穗期");
+    }
+
+    // ========== 带样地信息的模板数据创建方法 ==========
+
+    private List<PlantMonitorRecordTreeImportVO> createTreeTemplateDataWithSite(Long siteId) {
+        PlantMonitorSiteDO site = siteService.getSite(siteId);
+        PlantMonitorRecordTreeImportVO sample = new PlantMonitorRecordTreeImportVO();
+        fillSiteDataToTemplate(sample, site);
+        fillTreeSpecificData(sample);
+        return Arrays.asList(sample);
+    }
+
+    private List<PlantMonitorRecordShrubImportVO> createShrubTemplateDataWithSite(Long siteId) {
+        PlantMonitorSiteDO site = siteService.getSite(siteId);
+        PlantMonitorRecordShrubImportVO sample = new PlantMonitorRecordShrubImportVO();
+        fillSiteDataToTemplate(sample, site);
+        fillShrubSpecificData(sample);
+        return Arrays.asList(sample);
+    }
+
+    private List<PlantMonitorRecordHerbImportVO> createHerbTemplateDataWithSite(Long siteId) {
+        PlantMonitorSiteDO site = siteService.getSite(siteId);
+        PlantMonitorRecordHerbImportVO sample = new PlantMonitorRecordHerbImportVO();
+        fillSiteDataToTemplate(sample, site);
+        fillHerbSpecificData(sample);
+        return Arrays.asList(sample);
+    }
+
+    private void fillSiteDataToTemplate(PlantMonitorRecordImportVO baseVO, PlantMonitorSiteDO site) {
+        if (site == null) {
+            return;
+        }
+        baseVO.setLocation(site.getPlaceName());
+        baseVO.setSampleCode(site.getPlaceCode());
+        // 样地面积可以从样方信息推断或留空让用户填写
+        baseVO.setPlotArea("");
+        // 样方信息留空，让用户在导入时填写
+        baseVO.setQuadratCode("");
+        baseVO.setQuadratSize("");
+        // 地理信息从样地获取
+        if (site.getLongitude() != null) {
+            baseVO.setLongitude(BigDecimal.valueOf(site.getLongitude()));
+        }
+        if (site.getLatitude() != null) {
+            baseVO.setLatitude(BigDecimal.valueOf(site.getLatitude()));
+        }
+        if (site.getAltitude() != null) {
+            baseVO.setAltitude(BigDecimal.valueOf(site.getAltitude()));
+        }
+        baseVO.setSurveyDate(LocalDateTime.now());
+        baseVO.setSurveyPerson("");
+        baseVO.setWeather("");
+        baseVO.setRemark("");
     }
 
     @PostMapping("/batch-import")

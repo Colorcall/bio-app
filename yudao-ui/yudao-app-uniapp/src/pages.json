@@ -17,6 +17,14 @@
       }
     },
     {
+      "path": "pages/offline/trial",
+      "style": {
+        "navigationBarTitleText": "离线试采",
+        "navigationBarBackgroundColor": "#ffffff",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
       "path": "pages/index/index",
       "style": {
         "navigationBarTitleText": "监测调查",
@@ -60,23 +68,6 @@
       }
     },
     {
-      "path": "pages/animal/trace-list",
-      "style": {
-        "navigationBarTitleText": "动物痕迹",
-        "navigationBarBackgroundColor": "#ffffff",
-        "navigationBarTextStyle": "black",
-        "enablePullDownRefresh": true
-      }
-    },
-    {
-      "path": "pages/animal/trace-record",
-      "style": {
-        "navigationBarTitleText": "痕迹采集",
-        "navigationBarBackgroundColor": "#ffffff",
-        "navigationBarTextStyle": "black"
-      }
-    },
-    {
       "path": "pages/animal/record-list",
       "style": {
         "navigationBarTitleText": "动物监测",
@@ -94,10 +85,46 @@
       }
     },
     {
+      "path": "pages/webgis/record-detail",
+      "style": { "navigationBarTitleText": "调查记录详情", "navigationBarBackgroundColor": "#ffffff", "navigationBarTextStyle": "black" }
+    },
+    {
       "path": "pages/webgis/map",
       "style": {
         "navigationBarTitleText": "野外 GIS 地图",
         "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/environment/list",
+      "style": {
+        "navigationBarTitleText": "环境监测",
+        "navigationBarBackgroundColor": "#ffffff",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/environment/record",
+      "style": {
+        "navigationBarTitleText": "环境数据录入",
+        "navigationBarBackgroundColor": "#ffffff",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/offline/list",
+      "style": {
+        "navigationBarTitleText": "同步中心",
+        "navigationBarBackgroundColor": "#ffffff",
+        "navigationBarTextStyle": "black"
+      }
+    },
+    {
+      "path": "pages/submission/list",
+      "style": {
+        "navigationBarTitleText": "我的数据提交",
+        "navigationBarBackgroundColor": "#ffffff",
+        "navigationBarTextStyle": "black"
       }
     }
   ],

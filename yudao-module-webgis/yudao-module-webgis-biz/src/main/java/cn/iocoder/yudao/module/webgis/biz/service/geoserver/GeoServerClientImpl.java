@@ -208,15 +208,9 @@ public class GeoServerClientImpl implements GeoServerClient {
         }
 
         // 构建请求头
-        HttpHeaders headers = new HttpHeaders();
+        HttpHeaders headers = buildAuthHeaders(username, password);
         if (extraHeaders != null) {
             headers.addAll(extraHeaders);
-        }
-        // Basic Auth
-        if (username != null && !username.isEmpty()) {
-            String auth = username + ":" + (password == null ? "" : password);
-            String encodedAuth = Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8));
-            headers.set("Authorization", "Basic " + encodedAuth);
         }
 
         HttpEntity<MultiValueMap<String, String>> entity = new HttpEntity<>(new LinkedMultiValueMap<>(), headers);
@@ -276,12 +270,7 @@ public class GeoServerClientImpl implements GeoServerClient {
         URI uri = URI.create(baseUrlWithPath + "?" + queryBuilder.toString());
 
         // Build request headers with Basic Auth
-        HttpHeaders headers = new HttpHeaders();
-        if (username != null && !username.isEmpty()) {
-            String auth = username + ":" + (password == null ? "" : password);
-            String encodedAuth = Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8));
-            headers.set("Authorization", "Basic " + encodedAuth);
-        }
+        HttpHeaders headers = buildAuthHeaders(username, password);
 
         HttpEntity<MultiValueMap<String, String>> entity = new HttpEntity<>(new LinkedMultiValueMap<>(), headers);
 
@@ -324,12 +313,7 @@ public class GeoServerClientImpl implements GeoServerClient {
 
         URI uri = builder.build(true).toUri();
 
-        HttpHeaders headers = new HttpHeaders();
-        if (username != null && !username.isEmpty()) {
-            String auth = username + ":" + (password == null ? "" : password);
-            String encodedAuth = Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8));
-            headers.set("Authorization", "Basic " + encodedAuth);
-        }
+        HttpHeaders headers = buildAuthHeaders(username, password);
 
         HttpEntity<MultiValueMap<String, String>> entity = new HttpEntity<>(new LinkedMultiValueMap<>(), headers);
 
@@ -371,12 +355,7 @@ public class GeoServerClientImpl implements GeoServerClient {
 
         URI uri = builder.build(true).toUri();
 
-        HttpHeaders headers = new HttpHeaders();
-        if (username != null && !username.isEmpty()) {
-            String auth = username + ":" + (password == null ? "" : password);
-            String encodedAuth = Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8));
-            headers.set("Authorization", "Basic " + encodedAuth);
-        }
+        HttpHeaders headers = buildAuthHeaders(username, password);
 
         HttpEntity<MultiValueMap<String, String>> entity = new HttpEntity<>(new LinkedMultiValueMap<>(), headers);
 
@@ -415,14 +394,9 @@ public class GeoServerClientImpl implements GeoServerClient {
         UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(trimTrailingSlash(baseUrl) + path);
         URI uri = builder.build(true).toUri();
 
-        HttpHeaders headers = new HttpHeaders();
+        HttpHeaders headers = buildAuthHeaders(username, password);
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set("Accept", MediaType.APPLICATION_JSON_VALUE);
-        if (username != null && !username.isEmpty()) {
-            String auth = username + ":" + (password == null ? "" : password);
-            String encodedAuth = Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8));
-            headers.set("Authorization", "Basic " + encodedAuth);
-        }
 
         HttpEntity<MultiValueMap<String, String>> entity = new HttpEntity<>(new LinkedMultiValueMap<>(), headers);
 
@@ -448,13 +422,8 @@ public class GeoServerClientImpl implements GeoServerClient {
         UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(trimTrailingSlash(baseUrl) + path);
         URI uri = builder.build(true).toUri();
 
-        HttpHeaders headers = new HttpHeaders();
+        HttpHeaders headers = buildAuthHeaders(username, password);
         headers.set("Accept", "application/vnd.ogc.sld+xml");
-        if (username != null && !username.isEmpty()) {
-            String auth = username + ":" + (password == null ? "" : password);
-            String encodedAuth = Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8));
-            headers.set("Authorization", "Basic " + encodedAuth);
-        }
 
         HttpEntity<MultiValueMap<String, String>> entity = new HttpEntity<>(new LinkedMultiValueMap<>(), headers);
 
@@ -564,12 +533,7 @@ public class GeoServerClientImpl implements GeoServerClient {
 
         URI uri = URI.create(urlBuilder.toString());
 
-        HttpHeaders headers = new HttpHeaders();
-        if (username != null && !username.isEmpty()) {
-            String auth = username + ":" + (password == null ? "" : password);
-            String encodedAuth = Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8));
-            headers.set("Authorization", "Basic " + encodedAuth);
-        }
+        HttpHeaders headers = buildAuthHeaders(username, password);
 
         HttpEntity<MultiValueMap<String, String>> entity = new HttpEntity<>(new LinkedMultiValueMap<>(), headers);
 
@@ -582,5 +546,48 @@ public class GeoServerClientImpl implements GeoServerClient {
             log.error("[GeoServerClient] Error executing spatial query for typeName={}, uri={}", typeName, uri, ex);
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(null);
         }
+    }
+
+    @Override
+    public int ping(String baseUrl, String username, String password) {
+        RequestConfig pingConfig = RequestConfig.custom()
+                .setConnectTimeout(3000)
+                .setSocketTimeout(3000)
+                .setConnectionRequestTimeout(1000)
+                .build();
+        CloseableHttpClient pingClient = HttpClientBuilder.create()
+                .setDefaultRequestConfig(pingConfig)
+                .build();
+        RestTemplate pingTemplate = new RestTemplate(new HttpComponentsClientHttpRequestFactory(pingClient));
+        try {
+            URI uri = UriComponentsBuilder
+                    .fromHttpUrl(trimTrailingSlash(baseUrl) + "/wms")
+                    .queryParam("SERVICE", "WMS")
+                    .queryParam("REQUEST", "GetCapabilities")
+                    .build(true).toUri();
+            HttpHeaders headers = buildAuthHeaders(username, password);
+            HttpEntity<Void> entity = new HttpEntity<>(headers);
+            ResponseEntity<byte[]> resp = pingTemplate.exchange(uri, HttpMethod.GET, entity, byte[].class);
+            return resp.getStatusCodeValue();
+        } catch (Exception ex) {
+            log.warn("[GeoServerClient] ping failed: {}", ex.getMessage());
+            return 502;
+        } finally {
+            try { pingClient.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    /**
+     * Build HTTP headers with Basic Auth credentials.
+     * Centralises Basic Auth construction that was previously duplicated ~8 times.
+     */
+    private HttpHeaders buildAuthHeaders(String username, String password) {
+        HttpHeaders headers = new HttpHeaders();
+        if (username != null && !username.isEmpty()) {
+            String auth = username + ":" + (password == null ? "" : password);
+            String encodedAuth = Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8));
+            headers.set("Authorization", "Basic " + encodedAuth);
+        }
+        return headers;
     }
 }

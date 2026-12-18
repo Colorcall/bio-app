@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.bio.service.species;
 
+import cn.iocoder.yudao.module.bio.controller.admin.species.vo.SpeciesCatalogFacetVO;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bio.controller.admin.species.vo.BioAnimalsCreateReqVO;
 import cn.iocoder.yudao.module.bio.controller.admin.species.vo.BioAnimalsExportReqVO;
@@ -64,6 +65,8 @@ public interface BioAnimalsService {
      * @return 动物信息分页
      */
     PageResult<BioAnimalsDO> getAnimalsPage(BioAnimalsPageReqVO pageReqVO);
+
+    List<SpeciesCatalogFacetVO> getAnimalsFacets(BioAnimalsPageReqVO req);
 
     /**
      * 获得动物信息列表, 用于 Excel 导出

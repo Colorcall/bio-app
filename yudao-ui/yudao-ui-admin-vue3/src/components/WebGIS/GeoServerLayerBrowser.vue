@@ -125,6 +125,7 @@ import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import * as DatasourceApi from '@/api/webgis/datasource'
 import request from '@/config/axios'
+import { requireTenantId } from '@/utils/auth'
 
 interface LayerInfo {
   name: string
@@ -188,10 +189,6 @@ const filteredLayers = computed(() => {
       l.title?.toLowerCase().includes(search)
   )
 })
-
-const getTenantId = () => {
-  return localStorage.getItem('tenantId') || '1'
-}
 
 const isGeoServerDatasourceType = (type: unknown) => {
   const t = String(type || '')
@@ -273,7 +270,7 @@ const loadCapabilities = async () => {
   selectedLayers.value = []
 
   try {
-    const tenantId = getTenantId()
+    const tenantId = requireTenantId()
     const res = await request.get({
       url: '/webgis/geoserver/capabilities/parsed',
       params: {

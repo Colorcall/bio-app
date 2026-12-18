@@ -12,11 +12,17 @@ export const speciesApi = {
   getAnimalPage: (params: any) => request.get('/bio/species/animals/page', params),
   // 植物名录分页
   getPlantPage: (params: any) => request.get('/bio/species/plants/page', params),
+  getAnimalFacets: (params: any) => request.get('/bio/species/animals/facets', params),
+  getPlantFacets: (params: any) => request.get('/bio/species/plants/facets', params),
   // 动物详情
   getAnimal: (id: number) => request.get('/bio/species/animals/get', { id }),
   // 植物详情
   getPlant: (id: number) => request.get('/bio/species/plants/get', { id }),
+  getClassification: (id: number) => request.get('/bio/classification/get', { id }),
   // 跨物种统一搜索
   unifiedSearch: (keyword: string, pageSize = 10) =>
-    request.get('/bio/search/unified', { keyword, pageSize })
+    request.get('/bio/search/unified', { keyword, pageSize }),
+  // 动植物分类树
+  getClassificationTree: (type?: string) =>
+    request.get('/bio/classification/tree', type ? { type } : undefined)
 };

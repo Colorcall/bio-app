@@ -1,4 +1,17 @@
 /// <reference types="vite/client" />
 
-// 引入 vite 客户端类型，为 import.meta.env 提供类型支持，
-// 避免 TS 报 "Property 'env' does not exist on type 'ImportMeta'"。
+interface ImportMetaEnv {
+  readonly VITE_APP_DEV_API_BASE_URL?: string;
+  readonly VITE_APP_API_BASE_URL?: string;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}
+
+declare const __FIELD_BUILD__: Readonly<{
+  version: string;
+  code: string;
+  platform: string;
+  revision: string;
+}>;

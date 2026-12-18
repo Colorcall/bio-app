@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.util.*;
@@ -25,6 +26,11 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.plant.dal.mysql.site.PlantMonitorSiteMapper;
 import cn.iocoder.yudao.module.plant.dal.mysql.monitor.PlantMonitorRecordMapper;
 import cn.iocoder.yudao.module.plant.dal.dataobject.monitor.PlantMonitorRecordDO;
+import cn.iocoder.yudao.module.plant.dal.dataobject.quadrat.PlantQuadratDO;
+import cn.iocoder.yudao.module.plant.dal.mysql.quadrat.PlantQuadratMapper;
+import cn.iocoder.yudao.module.plant.dal.mysql.species.PlantMonitorSpeciesHerbMapper;
+import cn.iocoder.yudao.module.plant.dal.mysql.species.PlantMonitorSpeciesShrubMapper;
+import cn.iocoder.yudao.module.plant.dal.mysql.species.PlantMonitorSpeciesTreeMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 
@@ -46,6 +52,18 @@ public class PlantMonitorSiteServiceImpl implements PlantMonitorSiteService {
 
     @Resource
     private PlantMonitorRecordMapper monitorRecordMapper;
+
+    @Resource
+    private PlantQuadratMapper quadratMapper;
+
+    @Resource
+    private PlantMonitorSpeciesTreeMapper speciesTreeMapper;
+
+    @Resource
+    private PlantMonitorSpeciesShrubMapper speciesShrubMapper;
+
+    @Resource
+    private PlantMonitorSpeciesHerbMapper speciesHerbMapper;
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -116,11 +134,37 @@ public class PlantMonitorSiteServiceImpl implements PlantMonitorSiteService {
     }
 
     @Override
-    public void deleteSite(Long id) {
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteSite(Long id, Boolean cascade) {
         // 校验存在
         validateSiteExists(id);
-        // TODO: 可以添加校验，例如是否被其他数据引用
-        
+
+        List<PlantMonitorRecordDO> records = monitorRecordMapper.selectList(new LambdaQueryWrapper<PlantMonitorRecordDO>()
+                .eq(PlantMonitorRecordDO::getSiteId, id)
+                .select(PlantMonitorRecordDO::getId, PlantMonitorRecordDO::getQuadratId, PlantMonitorRecordDO::getQuadratCode));
+        Long quadratCount = quadratMapper.selectCount(new LambdaQueryWrapper<PlantQuadratDO>()
+                .eq(PlantQuadratDO::getSiteId, id));
+        boolean hasRecordQuadrat = records.stream().anyMatch(record -> record != null
+                && (record.getQuadratId() != null || StrUtil.isNotBlank(record.getQuadratCode())));
+        boolean hasQuadratData = hasRecordQuadrat || (quadratCount != null && quadratCount > 0);
+        if (hasQuadratData && !Boolean.TRUE.equals(cascade)) {
+            throw exception(PLANT_MONITOR_SITE_HAS_QUADRATS);
+        }
+
+        if (Boolean.TRUE.equals(cascade)) {
+            for (PlantMonitorRecordDO record : records) {
+                if (record == null || record.getId() == null) {
+                    continue;
+                }
+                speciesTreeMapper.deleteByRecordId(record.getId());
+                speciesShrubMapper.deleteByRecordId(record.getId());
+                speciesHerbMapper.deleteByRecordId(record.getId());
+                monitorRecordMapper.deleteById(record.getId());
+            }
+            quadratMapper.delete(new LambdaQueryWrapper<PlantQuadratDO>()
+                    .eq(PlantQuadratDO::getSiteId, id));
+        }
+
         // 删除
         siteMapper.deleteById(id);
     }
@@ -162,6 +206,7 @@ public class PlantMonitorSiteServiceImpl implements PlantMonitorSiteService {
 
         Map<Long, Integer> quadratCountMap = new HashMap<>();
         Map<Long, Set<String>> involvedQuadratMap = new HashMap<>();
+        Map<Long, Set<String>> actualQuadratMap = new HashMap<>();
         Map<Long, PlantMonitorRecordDO> latestRecordMap = new HashMap<>();
         Map<Long, LocalDateTime> latestRecordTimeMap = new HashMap<>();
         List<PlantMonitorRecordDO> records = monitorRecordMapper.selectList(new LambdaQueryWrapper<PlantMonitorRecordDO>()
@@ -198,8 +243,26 @@ public class PlantMonitorSiteServiceImpl implements PlantMonitorSiteService {
             involvedQuadratMap.computeIfAbsent(record.getSiteId(), k -> new HashSet<>()).add(key);
         }
 
+        List<PlantQuadratDO> quadrats = quadratMapper.selectList(new LambdaQueryWrapper<PlantQuadratDO>()
+                .in(PlantQuadratDO::getSiteId, siteIds)
+                .select(PlantQuadratDO::getSiteId, PlantQuadratDO::getId, PlantQuadratDO::getCode));
+        for (PlantQuadratDO quadrat : quadrats) {
+            if (quadrat == null || quadrat.getSiteId() == null || !siteIds.contains(quadrat.getSiteId())) {
+                continue;
+            }
+            String key = quadrat.getCode() != null && !quadrat.getCode().trim().isEmpty()
+                    ? "code:" + quadrat.getCode().trim()
+                    : (quadrat.getId() != null ? "id:" + quadrat.getId() : null);
+            if (key != null) {
+                actualQuadratMap.computeIfAbsent(quadrat.getSiteId(), k -> new HashSet<>()).add(key);
+            }
+        }
+
         for (Map.Entry<Long, Set<String>> entry : involvedQuadratMap.entrySet()) {
             quadratCountMap.put(entry.getKey(), entry.getValue().size());
+        }
+        for (Map.Entry<Long, Set<String>> entry : actualQuadratMap.entrySet()) {
+            quadratCountMap.merge(entry.getKey(), entry.getValue().size(), Math::max);
         }
 
         for (PlantMonitorSiteRespVO site : respPage.getList()) {
@@ -350,6 +413,66 @@ public class PlantMonitorSiteServiceImpl implements PlantMonitorSiteService {
         syncSitesFromRecords(exportReqVO != null ? exportReqVO.getType() : null);
         return siteMapper.selectList(exportReqVO);
     }
+
+    @Override
+    public PlantMonitorSiteImportRespVO importSiteList(List<PlantMonitorSiteImportExcelVO> importList, boolean updateSupport) {
+        if (importList == null || importList.isEmpty()) {
+            throw ServiceExceptionUtil.invalidParamException("导入样地不能为空");
+        }
+        List<String> createKeys = new ArrayList<>();
+        List<String> updateKeys = new ArrayList<>();
+        Map<String, String> failureKeys = new LinkedHashMap<>();
+
+        for (int i = 0; i < importList.size(); i++) {
+            PlantMonitorSiteImportExcelVO row = importList.get(i);
+            String fallbackKey = "第" + (i + 2) + "行";
+            try {
+                Integer type = parseSiteType(row != null ? row.getType() : null);
+                String placeName = StrUtil.trimToNull(row != null ? row.getPlaceName() : null);
+                String placeCode = StrUtil.trimToNull(row != null ? row.getPlaceCode() : null);
+                String key = buildImportSiteKey(type, placeCode, fallbackKey);
+
+                if (type == null) {
+                    failureKeys.put(key, "监测类型不能为空，请填写乔木层、灌木层、草本层或 1/2/3");
+                    continue;
+                }
+                if (placeName == null) {
+                    failureKeys.put(key, "地点名称不能为空");
+                    continue;
+                }
+                if (placeCode == null) {
+                    failureKeys.put(key, "样地编号不能为空");
+                    continue;
+                }
+
+                PlantMonitorSiteDO existing = siteMapper.selectByCodeAndSiteType(placeCode, type);
+                if (existing != null && !updateSupport) {
+                    failureKeys.put(key, "样地已存在，如需覆盖请勾选“更新已存在样地”");
+                    continue;
+                }
+
+                PlantMonitorSiteDO site = buildSiteFromImport(row, type, placeName, placeCode);
+                if (existing == null) {
+                    siteMapper.insert(site);
+                    createKeys.add(key);
+                } else {
+                    site.setId(existing.getId());
+                    fillImportUpdateDefaults(site, existing);
+                    siteMapper.updateById(site);
+                    updateKeys.add(key);
+                }
+            } catch (Exception ex) {
+                String placeCode = row != null ? StrUtil.trimToNull(row.getPlaceCode()) : null;
+                failureKeys.put(placeCode != null ? placeCode : fallbackKey, ex.getMessage());
+            }
+        }
+
+        return PlantMonitorSiteImportRespVO.builder()
+                .createKeys(createKeys)
+                .updateKeys(updateKeys)
+                .failureKeys(failureKeys)
+                .build();
+    }
     
     @Override
     public PlantMonitorSiteDO getSiteByCode(String code) {
@@ -427,9 +550,9 @@ public class PlantMonitorSiteServiceImpl implements PlantMonitorSiteService {
     private void validateSiteCodeUnique(String code, Integer type, Long id) {
         PlantMonitorSiteDO site;
         if (type == null) {
-            site = siteMapper.selectByCodeAndTypeIsNull(code);
+            site = siteMapper.selectByCodeAndSiteTypeIsNull(code);
         } else {
-            site = siteMapper.selectByCodeAndType(code, type);
+            site = siteMapper.selectByCodeAndSiteType(code, type);
         }
         if (site == null) {
             return;
@@ -537,5 +660,72 @@ public class PlantMonitorSiteServiceImpl implements PlantMonitorSiteService {
         } catch (Exception ex) {
             return null;
         }
+    }
+
+    private Integer parseSiteType(String rawType) {
+        String value = StrUtil.trimToNull(rawType);
+        if (value == null) {
+            return null;
+        }
+        String normalized = value.toLowerCase(Locale.ROOT);
+        if ("1".equals(normalized) || "乔木".equals(value) || "乔木层".equals(value) || "tree".equals(normalized)) {
+            return 1;
+        }
+        if ("2".equals(normalized) || "灌木".equals(value) || "灌木层".equals(value) || "shrub".equals(normalized)) {
+            return 2;
+        }
+        if ("3".equals(normalized) || "草本".equals(value) || "草本层".equals(value) || "herb".equals(normalized)) {
+            return 3;
+        }
+        throw ServiceExceptionUtil.invalidParamException("监测类型不正确，请填写乔木层、灌木层、草本层或 1/2/3");
+    }
+
+    private String buildImportSiteKey(Integer type, String placeCode, String fallbackKey) {
+        String typeLabel = type == null ? "未设置类型" : getSiteTypeLabel(type);
+        String code = StrUtil.blankToDefault(placeCode, fallbackKey);
+        return typeLabel + "-" + code;
+    }
+
+    private String getSiteTypeLabel(Integer type) {
+        if (Objects.equals(type, 1)) {
+            return "乔木层";
+        }
+        if (Objects.equals(type, 2)) {
+            return "灌木层";
+        }
+        if (Objects.equals(type, 3)) {
+            return "草本层";
+        }
+        return String.valueOf(type);
+    }
+
+    private PlantMonitorSiteDO buildSiteFromImport(PlantMonitorSiteImportExcelVO row, Integer type, String placeName,
+                                                   String placeCode) {
+        PlantMonitorSiteDO site = new PlantMonitorSiteDO();
+        String name = StrUtil.blankToDefault(StrUtil.trimToNull(row.getName()), placeName);
+        site.setName(name);
+        site.setCode(placeCode);
+        site.setType(type);
+        site.setPlaceName(placeName);
+        site.setPlaceCode(placeCode);
+        site.setPlotArea(StrUtil.trimToNull(row.getPlotArea()));
+        site.setLongitude(row.getLongitude());
+        site.setLatitude(row.getLatitude());
+        site.setAltitude(row.getAltitude());
+        site.setDescription(StrUtil.trimToNull(row.getDescription()));
+        return site;
+    }
+
+    private void fillImportUpdateDefaults(PlantMonitorSiteDO site, PlantMonitorSiteDO existing) {
+        site.setName(StrUtil.blankToDefault(site.getName(), existing.getName()));
+        site.setCode(StrUtil.blankToDefault(site.getCode(), existing.getCode()));
+        site.setType(site.getType() != null ? site.getType() : existing.getType());
+        site.setPlaceName(StrUtil.blankToDefault(site.getPlaceName(), existing.getPlaceName()));
+        site.setPlaceCode(StrUtil.blankToDefault(site.getPlaceCode(), existing.getPlaceCode()));
+        site.setPlotArea(StrUtil.blankToDefault(site.getPlotArea(), existing.getPlotArea()));
+        site.setLongitude(site.getLongitude() != null ? site.getLongitude() : existing.getLongitude());
+        site.setLatitude(site.getLatitude() != null ? site.getLatitude() : existing.getLatitude());
+        site.setAltitude(site.getAltitude() != null ? site.getAltitude() : existing.getAltitude());
+        site.setDescription(StrUtil.blankToDefault(site.getDescription(), existing.getDescription()));
     }
 }

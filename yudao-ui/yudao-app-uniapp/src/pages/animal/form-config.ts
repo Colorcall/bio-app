@@ -3,7 +3,8 @@ export interface FormField {
   label: string;
   type: 'input' | 'number' | 'date' | 'time' | 'select' | 'radio' | 'location' | 'image' | 'textarea' | 'audio';
   placeholder?: string;
-  options?: string[];
+  options?: Array<string | { label: string; value: string | number | boolean }>;
+  source?: 'nests' | 'epidemicStations';
   required?: boolean;
 }
 
@@ -43,7 +44,7 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
           { key: 'disturbanceIntensity', label: '人为干扰强度', type: 'select', options: ['强', '较强', '中', '弱', '无明显干扰'] },
           { key: 'startTime', label: '开始时间', type: 'time' },
           { key: 'endTime', label: '结束时间', type: 'time' },
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'latinName', label: '拉丁名', type: 'input', placeholder: '请输入拉丁名' },
           { key: 'scientificName', label: '种名', type: 'input', placeholder: '请输入种名' },
           { key: 'familyName', label: '科', type: 'input', placeholder: '请输入科' },
@@ -60,7 +61,7 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
         fields: [
           { key: 'collectionCode', label: '采集编号', type: 'input', placeholder: '请输入采集编号', required: true },
           { key: 'collectionMethod', label: '采集方式', type: 'input', placeholder: '请输入采集方式' },
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'latinName', label: '拉丁名', type: 'input', placeholder: '请输入拉丁名' },
           { key: 'scientificName', label: '种名', type: 'input', placeholder: '请输入种名', required: true },
           { key: 'familyName', label: '科', type: 'input', placeholder: '请输入科' },
@@ -87,7 +88,7 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
           { key: 'mediaSequence', label: '照片/视频序号', type: 'image' },
           { key: 'captureDate', label: '拍摄日期', type: 'date' },
           { key: 'captureTime', label: '拍摄时间', type: 'time' },
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'latinName', label: '拉丁名', type: 'input', placeholder: '请输入拉丁名' },
           { key: 'scientificName', label: '种名', type: 'input', placeholder: '请输入种名' },
           { key: 'familyName', label: '科', type: 'input', placeholder: '请输入科' },
@@ -104,7 +105,7 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
           { key: 'recordingDurationSec', label: '录音时长(秒)', type: 'number', placeholder: '请输入时长' },
           { key: 'recordDate', label: '录音日期', type: 'date' },
           { key: 'recordTime', label: '录音时间', type: 'time' },
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'latinName', label: '拉丁名', type: 'input', placeholder: '请输入拉丁名' },
           { key: 'scientificName', label: '种名', type: 'input', placeholder: '请输入种名' },
           { key: 'familyName', label: '科', type: 'input', placeholder: '请输入科' },
@@ -139,7 +140,7 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
       'transect': { // 对应: 样线调查
         title: '物种明细',
         fields: [
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'speciesName', label: '物种名', type: 'input', placeholder: '请输入物种名', required: true },
           { key: 'individualCount', label: '数量', type: 'number', placeholder: '请输入数量' },
           { key: 'coordinateElevationStartPointSpline', label: '样线起点海拔', type: 'input', placeholder: '请输入起点海拔' },
@@ -164,7 +165,7 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
           { key: 'fileName', label: '文件名', type: 'input', placeholder: '请输入文件名' },
           { key: 'fileType', label: '文件类型', type: 'select', options: ['图片', '视频'] },
           { key: 'shootTime', label: '拍摄时间', type: 'date' },
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'chineseName', label: '中文名', type: 'input', placeholder: '请输入中文名' },
           { key: 'scientificName', label: '学名', type: 'input', placeholder: '请输入学名' },
           { key: 'count', label: '数量', type: 'number', placeholder: '请输入数量' },
@@ -206,7 +207,7 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
       'adult_catch': {
         title: '渔获物与生物学测量（表A）',
         fields: [
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'chineseName', label: '中文名', type: 'input', placeholder: '请输入中文名' },
           { key: 'scientificName', label: '学名', type: 'input', placeholder: '请输入学名' },
           { key: 'gearMethod', label: '渔具渔法', type: 'input', placeholder: '请输入渔具渔法' },
@@ -234,7 +235,7 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
           { key: 'flowVelocityMS', label: '网口流速(m/s)', type: 'number', placeholder: '请输入流速' },
           { key: 'netAngleDeg', label: '网口倾角(°)', type: 'number', placeholder: '请输入倾角' },
           { key: 'durationMin', label: '采样持续(min)', type: 'number', placeholder: '请输入采样时长' },
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'chineseName', label: '中文名', type: 'input', placeholder: '请输入中文名' },
           { key: 'scientificName', label: '学名', type: 'input', placeholder: '请输入学名' },
           { key: 'eggCount', label: '鱼卵数', type: 'number', placeholder: '请输入鱼卵数' },
@@ -263,7 +264,7 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
         fields: [
           { key: 'tagCode', label: '标记号/牌号', type: 'input', placeholder: '请输入标记号', required: true },
           { key: 'actionType', label: '类型', type: 'radio', options: ['放流', '回捕'] },
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'chineseName', label: '中文名', type: 'input', placeholder: '请输入中文名' },
           { key: 'scientificName', label: '学名', type: 'input', placeholder: '请输入学名' },
           { key: 'releaseCount', label: '放流数量', type: 'number', placeholder: '请输入放流数量' },
@@ -312,7 +313,7 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
       'general': {
         title: '常规观测明细（表A）',
         fields: [
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'speciesCn', label: '中文名', type: 'input', placeholder: '请输入中文名', required: true },
           { key: 'speciesSci', label: '学名', type: 'input', placeholder: '请输入学名' },
           { key: 'countAdult', label: '成体数量', type: 'number', placeholder: '请输入成体数量' },
@@ -332,7 +333,7 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
       'mark_recap': {
         title: '标记重捕明细（表B）',
         fields: [
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'speciesCn', label: '中文名', type: 'input', placeholder: '请输入中文名' },
           { key: 'speciesSci', label: '学名', type: 'input', placeholder: '请输入学名' },
           { key: 'sex', label: '性别', type: 'radio', options: ['雄', '雌', '不明'] },
@@ -352,7 +353,7 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
           { key: 'fileName', label: '文件名', type: 'input', placeholder: '请输入文件名' },
           { key: 'fileType', label: '文件类型', type: 'select', options: ['图片', '视频'] },
           { key: 'shootTime', label: '拍摄时间', type: 'date' },
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'chineseName', label: '中文名', type: 'input', placeholder: '请输入中文名' },
           { key: 'scientificName', label: '学名', type: 'input', placeholder: '请输入学名' },
           { key: 'count', label: '数量', type: 'number', placeholder: '请输入数量' },
@@ -400,7 +401,7 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
       'general': {
         title: '常规观测明细（表A）',
         fields: [
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'speciesCn', label: '中文名', type: 'input', placeholder: '请输入中文名', required: true },
           { key: 'speciesSci', label: '学名', type: 'input', placeholder: '请输入学名' },
           { key: 'countFemale', label: '雌性数量', type: 'number', placeholder: '请输入雌性数量' },
@@ -415,13 +416,13 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
       'recapture': {
         title: '标记重捕明细（表B）',
         fields: [
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'speciesCn', label: '中文名', type: 'input', placeholder: '请输入中文名' },
           { key: 'speciesSci', label: '学名', type: 'input', placeholder: '请输入学名' },
           { key: 'sex', label: '性别', type: 'radio', options: ['雄', '雌', '不明'] },
           { key: 'markId', label: '标记号', type: 'input', placeholder: '请输入标记号', required: true },
           { key: 'habitatType', label: '生境类型', type: 'input', placeholder: '请输入生境类型' },
-          { key: 'isRecapture', label: '是否重捕', type: 'radio', options: ['是', '否'] },
+          { key: 'isRecapture', label: '是否重捕', type: 'radio', options: [{ label: '是', value: true }, { label: '否', value: false }] },
           { key: 'recapTime', label: '重捕时间', type: 'time' },
           { key: 'recapMarkId', label: '重捕-标记号', type: 'input', placeholder: '请输入重捕标记号' },
           { key: 'recapHabitat', label: '重捕-生境', type: 'input', placeholder: '请输入重捕生境' },
@@ -436,7 +437,7 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
           { key: 'fileName', label: '文件名', type: 'input', placeholder: '请输入文件名' },
           { key: 'fileType', label: '文件类型', type: 'select', options: ['图片', '视频'] },
           { key: 'shootTime', label: '拍摄时间', type: 'date' },
-          { key: 'animalId', label: 'animal_ID', type: 'input', placeholder: '请输入animal_ID' },
+          { key: 'animalId', label: '动物编号', type: 'input', placeholder: '请输入动物编号' },
           { key: 'chineseName', label: '中文名', type: 'input', placeholder: '请输入中文名' },
           { key: 'scientificName', label: '学名', type: 'input', placeholder: '请输入学名' },
           { key: 'count', label: '数量', type: 'number', placeholder: '请输入数量' },
@@ -445,6 +446,84 @@ export const animalFormConfigs: Record<string, AnimalFormConfig> = {
           { key: 'notes', label: '备注', type: 'input', placeholder: '请输入备注' },
           { key: 'remarkMedia', label: '备注附件', type: 'image' },
           { key: 'attachmentUrls', label: '附件URL', type: 'image' }
+        ]
+      }
+    }
+  },
+
+  // 6. 鸟巢监测：对应后端“鸟巢档案”和“单巢监测记录”
+  nest: {
+    baseFields: [],
+    methodSubTables: {
+      archive: {
+        title: '鸟巢档案',
+        fields: [
+          { key: 'nestCode', label: '巢编号', type: 'input', placeholder: '如 ZJ-001', required: true },
+          { key: 'location', label: '地点/监测点', type: 'input', placeholder: '请输入地点', required: true },
+          { key: 'nestType', label: '巢类型', type: 'select', options: [{ label: '人工巢', value: '1' }, { label: '自然巢', value: '2' }] },
+          { key: 'longitude', label: '经度', type: 'input', placeholder: '请输入经度' },
+          { key: 'latitude', label: '纬度', type: 'input', placeholder: '请输入纬度' },
+          { key: 'locationPicker', label: '快捷定位', type: 'location' },
+          { key: 'supportType', label: '依托物', type: 'select', options: [
+            { label: '电线杆', value: '1' }, { label: '树木', value: '2' }, { label: '铁塔', value: '3' },
+            { label: '人工招引架', value: '4' }, { label: '建筑物', value: '5' }
+          ] },
+          { key: 'height', label: '巢距地高度（m）', type: 'number', placeholder: '请输入高度' },
+          { key: 'installDate', label: '人工巢搭建日期', type: 'date' },
+          { key: 'status', label: '巢况', type: 'select', options: [
+            { label: '完好', value: '1' }, { label: '损毁', value: '2' }, { label: '废弃', value: '3' }
+          ] },
+          { key: 'firstFoundYear', label: '首次发现年度', type: 'number', placeholder: '如 2026' },
+          { key: 'notes', label: '备注', type: 'textarea', placeholder: '请输入现场情况' },
+          { key: 'attachmentUrls', label: '巢址照片', type: 'image' }
+        ]
+      },
+      observation: {
+        title: '单巢监测记录',
+        fields: [
+          { key: 'nestId', label: '所属鸟巢', type: 'select', source: 'nests', options: [], required: true },
+          { key: 'monitorYear', label: '监测年度', type: 'number', placeholder: '如 2026', required: true },
+          { key: 'monitorDate', label: '监测日期', type: 'date' },
+          { key: 'season', label: '季节', type: 'select', options: [
+            { label: '繁殖季', value: 'breeding' }, { label: '冬季', value: 'winter' }
+          ] },
+          { key: 'isOccupied', label: '是否营巢（占用）', type: 'select', options: [
+            { label: '是', value: true }, { label: '否', value: false }
+          ] },
+          { key: 'species', label: '繁殖鸟种', type: 'input', placeholder: '请输入物种名称' },
+          { key: 'eggCount', label: '产卵数', type: 'number', placeholder: '请输入数量' },
+          { key: 'chickCount', label: '幼鸟/孵化数', type: 'number', placeholder: '请输入数量' },
+          { key: 'fledgeCount', label: '出飞数', type: 'number', placeholder: '请输入数量' },
+          { key: 'breedingResult', label: '繁殖结果', type: 'select', options: [
+            { label: '成功', value: '1' }, { label: '失败', value: '2' }, { label: '未繁殖', value: '3' }
+          ] },
+          { key: 'observer', label: '监测人', type: 'input', placeholder: '请输入姓名' },
+          { key: 'notes', label: '备注', type: 'textarea', placeholder: '请输入现场情况' },
+          { key: 'attachmentUrls', label: '现场附件', type: 'image' }
+        ]
+      }
+    }
+  },
+
+  // 7. 疫源疫病监测：监测站由管理端维护，App 采集巡护监测记录
+  epidemic: {
+    baseFields: [],
+    methodSubTables: {
+      record: {
+        title: '疫源疫病监测记录',
+        fields: [
+          { key: 'stationId', label: '监测站', type: 'select', source: 'epidemicStations', options: [], required: true },
+          { key: 'monitorDate', label: '监测日期', type: 'date', required: true },
+          { key: 'speciesName', label: '物种名称', type: 'input', placeholder: '请输入观察到的物种' },
+          { key: 'populationCount', label: '种群数量', type: 'number', placeholder: '请输入数量' },
+          { key: 'longitude', label: '经度', type: 'input', placeholder: '请输入经度' },
+          { key: 'latitude', label: '纬度', type: 'input', placeholder: '请输入纬度' },
+          { key: 'locationPicker', label: '快捷定位', type: 'location' },
+          { key: 'ecoFeatures', label: '生态特征', type: 'textarea', placeholder: '请输入栖息、生境或异常情况' },
+          { key: 'monitorUser', label: '监测人', type: 'input', placeholder: '请输入姓名' },
+          { key: 'patrolRoute', label: '巡护路线（观测点）', type: 'input', placeholder: '请输入路线或观测点' },
+          { key: 'notes', label: '备注', type: 'textarea', placeholder: '请输入补充信息' },
+          { key: 'attachmentUrls', label: '现场附件', type: 'image' }
         ]
       }
     }

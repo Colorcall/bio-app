@@ -11,5 +11,9 @@ export const webgisApi = {
   /** 获取数据源列表（含 GeoServer/PostGIS/MySQL） */
   getDatasourceList: () => request.get('/webgis/datasource/list'),
   /** 获取单个数据源，用于拼接 URL/凭据 */
-  getDatasource: (id: number) => request.get('/webgis/datasource/get', { id })
+  getDatasource: (id: number) => request.get('/webgis/datasource/get', { id }),
+  /** 瓦片只使用短期凭证，登录令牌不会放进图片地址。 */
+  createTileTicket: (layerId: number, datasourceId?: number) => request.post<{ ticket: string; expiresInSeconds: number }>(
+    `/webgis/geoserver/tile-ticket?layerId=${encodeURIComponent(layerId)}${datasourceId ? `&datasourceId=${encodeURIComponent(datasourceId)}` : ''}`
+  )
 };

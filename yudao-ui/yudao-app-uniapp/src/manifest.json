@@ -1,9 +1,9 @@
 {
   "name": "生物多样性系统",
   "appid": "",
-  "description": "生物多样性现场监测与智能分析系统移动端",
-  "versionName": "1.0.0",
-  "versionCode": "100",
+  "description": "生物多样性现场监测系统移动端",
+  "versionName": "3.4.0",
+  "versionCode": "340",
   "transformPx": false,
   "app-plus": {
     "usingComponents": true,
@@ -21,23 +21,37 @@
     },
     "distribute": {
       "android": {
+        "permissionPhoneState": { "request": "none" },
+        "permissionExternalStorage": { "request": "none" },
         "permissions": [
           "<uses-permission android:name=\"android.permission.CHANGE_NETWORK_STATE\"/>",
           "<uses-permission android:name=\"android.permission.WRITE_EXTERNAL_STORAGE\"/>",
           "<uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\"/>",
           "<uses-permission android:name=\"android.permission.ACCESS_COARSE_LOCATION\"/>",
           "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\"/>",
+          "<uses-permission android:name=\"android.permission.RECORD_AUDIO\"/>",
           "<uses-permission android:name=\"android.permission.CAMERA\"/>"
         ]
       },
       "ios": {
         "privacyDescription": {
           "NSLocationWhenInUseUsageDescription": "我们需要您的定位权限来采集当前样方或样地的GPS经纬度以保证科学监测数据的准确性。",
-          "NSCameraUsageDescription": "我们需要您的相机权限来拍摄现场样方、样地实景照片以及用于AI物种智能识别照片采集。"
+          "NSMicrophoneUsageDescription": "在您主动录制动物声音时使用麦克风，将录音添加到本次调查。",
+          "NSPhotoLibraryUsageDescription": "用于选择已拍摄的现场照片，保存到本次调查记录。",
+          "NSCameraUsageDescription": "我们需要您的相机权限来拍摄样地、样方和调查记录的现场照片。"
         }
       },
       "sdkConfigs": {
         "maps": {}
+      }
+    }
+  },
+  "app-harmony": {
+    "darkmode": false,
+    "distribute": {
+      "modules": {
+        "uni-location": {},
+        "uni-map": {}
       }
     }
   },

@@ -24,4 +24,10 @@ public interface BirdNestMapper extends BaseMapperX<BirdNestDO> {
                 .orderByDesc(BirdNestDO::getId));
     }
 
+    default BirdNestDO selectByLocationAndYear(String location, Integer monitorYear) {
+        return selectOne(new LambdaQueryWrapperX<BirdNestDO>()
+                .eq(BirdNestDO::getLocation, location)
+                .eq(BirdNestDO::getMonitorYear, monitorYear));
+    }
+
 }

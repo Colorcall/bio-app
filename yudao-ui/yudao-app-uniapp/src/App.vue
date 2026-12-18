@@ -1,20 +1,29 @@
 <script lang="ts">
+import { startReconnect, setForeground } from './utils/reconnect';
 import { defineComponent } from 'vue';
 
 export default defineComponent({
   onLaunch() {
+    startReconnect();
     console.log('App Launch - 生物多样性移动监测 App 已启动');
   },
   onShow() {
+    setForeground(true);
     console.log('App Show - 进入前台运行');
   },
   onHide() {
+    setForeground(false);
     console.log('App Hide - 退入后台运行');
   }
 });
 </script>
 
 <style>
+@import './styles/field-theme.css';
+/* #ifdef H5 */
+/* Map controls and spatial previews sit above ordinary page content. */
+uni-modal, uni-toast { z-index: 10000 !important; }
+/* #endif */
 /* 全局公共样式 */
 page {
   background-color: #f6f8f6;

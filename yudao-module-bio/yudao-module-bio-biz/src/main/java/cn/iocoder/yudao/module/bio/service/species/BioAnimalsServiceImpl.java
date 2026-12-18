@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.bio.service.species;
 
+import cn.iocoder.yudao.module.bio.dal.mysql.species.SpeciesCatalogMapper;
+import cn.iocoder.yudao.module.bio.controller.admin.species.vo.SpeciesCatalogFacetVO;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
@@ -55,6 +57,9 @@ import static cn.iocoder.yudao.module.bio.enums.ErrorCodeConstants.ANIMAL_NOT_EX
 public class BioAnimalsServiceImpl implements BioAnimalsService {
 
     private static final Logger logger = LoggerFactory.getLogger(BioAnimalsServiceImpl.class);
+
+    @Resource
+    private SpeciesCatalogMapper speciesCatalogMapper;
 
     @Resource
     private BioAnimalsMapper animalsMapper;
@@ -204,47 +209,16 @@ public class BioAnimalsServiceImpl implements BioAnimalsService {
     }
 
     @Override
-    public PageResult<BioAnimalsDO> getAnimalsPage(BioAnimalsPageReqVO pageReqVO) {
-        // 如果有分类筛选条件，使用带JOIN的查询
-        if (hasClassificationFilter(pageReqVO)) {
-            int offset = (pageReqVO.getPageNo() - 1) * pageReqVO.getPageSize();
-            java.time.LocalDateTime startTime = null;
-            java.time.LocalDateTime endTime = null;
-            if (pageReqVO.getCreateTime() != null && pageReqVO.getCreateTime().length >= 2) {
-                startTime = pageReqVO.getCreateTime()[0];
-                endTime = pageReqVO.getCreateTime()[1];
-            }
-            List<BioAnimalsDO> list = animalsMapper.selectPageWithFilter(
-                    pageReqVO.getChineseName(),
-                    pageReqVO.getSpeciesNameLatin(),
-                    pageReqVO.getPhylumName(),
-                    pageReqVO.getClassName(),
-                    pageReqVO.getOrderName(),
-                    pageReqVO.getFamilyName(),
-                    pageReqVO.getGenusName(),
-                    startTime, endTime,
-                    pageReqVO.getImageFirst(),
-                    offset, pageReqVO.getPageSize());
-            Long total = animalsMapper.selectCountWithFilter(
-                    pageReqVO.getChineseName(),
-                    pageReqVO.getSpeciesNameLatin(),
-                    pageReqVO.getPhylumName(),
-                    pageReqVO.getClassName(),
-                    pageReqVO.getOrderName(),
-                    pageReqVO.getFamilyName(),
-                    pageReqVO.getGenusName(),
-                    startTime, endTime);
-            return new PageResult<>(list, total);
-        }
-        return animalsMapper.selectPage(pageReqVO);
+    public PageResult<BioAnimalsDO> getAnimalsPage(BioAnimalsPageReqVO req) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        int offset = Math.max(0, (req.getPageNo() - 1) * req.getPageSize());
+        return new PageResult<>(speciesCatalogMapper.selectAnimals(req, tenantId, offset),
+                speciesCatalogMapper.count("animal", req, tenantId));
     }
 
-    private boolean hasClassificationFilter(BioAnimalsPageReqVO pageReqVO) {
-        return (pageReqVO.getPhylumName() != null && !pageReqVO.getPhylumName().isEmpty())
-                || (pageReqVO.getClassName() != null && !pageReqVO.getClassName().isEmpty())
-                || (pageReqVO.getOrderName() != null && !pageReqVO.getOrderName().isEmpty())
-                || (pageReqVO.getFamilyName() != null && !pageReqVO.getFamilyName().isEmpty())
-                || (pageReqVO.getGenusName() != null && !pageReqVO.getGenusName().isEmpty());
+    @Override
+    public List<SpeciesCatalogFacetVO> getAnimalsFacets(BioAnimalsPageReqVO req) {
+        return speciesCatalogMapper.facets("animal", req, TenantContextHolder.getRequiredTenantId());
     }
 
     @Override
@@ -410,7 +384,12 @@ public class BioAnimalsServiceImpl implements BioAnimalsService {
             }
 
             // 从bio_classification表查找属ID（精确匹配）
-            String sql = "SELECT id FROM bio_classification WHERE name = ? AND name LIKE '%属' LIMIT 1";
+            String sql = "SELECT id FROM bio_classification " +
+                    "WHERE name = ? " +
+                    "  AND name LIKE '%属' " +
+                    "  AND type = '动物分类' " +
+                    "  AND deleted = 0 " +
+                    "ORDER BY id LIMIT 1";
             List<Map<String, Object>> results = jdbcTemplate.queryForList(sql, genusName);
 
             if (!results.isEmpty()) {
@@ -424,10 +403,13 @@ public class BioAnimalsServiceImpl implements BioAnimalsService {
                     "FROM bio_classification " +
                     "WHERE (name LIKE ? OR latin LIKE ?) " +
                     "   AND name LIKE '%属' " +
+                    "   AND type = '动物分类' " +
+                    "   AND deleted = 0 " +
+                    "ORDER BY CASE WHEN LOWER(latin) = LOWER(?) THEN 0 ELSE 1 END, id " +
                     "LIMIT 5";
 
             List<Map<String, Object>> fuzzyResults = jdbcTemplate.queryForList(fuzzyQuery, "%" + genusName + "%",
-                    "%" + genusName + "%");
+                    "%" + genusName + "%", genusName);
 
             if (!fuzzyResults.isEmpty()) {
                 Long genusId = ((Number) fuzzyResults.get(0).get("id")).longValue();

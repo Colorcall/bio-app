@@ -1,0 +1,133 @@
+-- Fix the three environment-monitoring list APIs when a local database was
+-- initialized without the optional monitoring-module schemas.
+-- Safe to run repeatedly: no existing table or data is dropped.
+
+-- 由调用方选择目标数据库，兼容 `ruoyi-vue-pro` 等不同数据库名。
+
+CREATE TABLE IF NOT EXISTS `env_water_quality_record` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `station_pk_id` bigint DEFAULT NULL COMMENT '关联监测站点 ID',
+  `station_name` varchar(100) DEFAULT NULL COMMENT '站点名称',
+  `record_date` datetime NOT NULL COMMENT '监测日期',
+  `battery_voltage_v` decimal(10,2) DEFAULT NULL COMMENT '电池电压(V)',
+  `total_dissolved_solids_gl` decimal(10,3) DEFAULT NULL COMMENT '总溶解固体(g/L)',
+  `cod_mg_l` decimal(10,3) DEFAULT NULL COMMENT 'COD(mg/L)',
+  `water_temperature_c` decimal(10,2) DEFAULT NULL COMMENT '水温(℃)',
+  `dissolved_oxygen_mg_l` decimal(10,3) DEFAULT NULL COMMENT '溶解氧(mg/L)',
+  `turbidity_ntu` decimal(10,2) DEFAULT NULL COMMENT '浊度(NTU)',
+  `conductivity_ms_cm` decimal(10,3) DEFAULT NULL COMMENT '电导率(mS/cm)',
+  `chlorophyll_ug_l` decimal(10,3) DEFAULT NULL COMMENT '叶绿素(μg/L)',
+  `cyanobacteria_ug_l` decimal(10,3) DEFAULT NULL COMMENT '蓝绿藻(μg/L)',
+  `ph` decimal(4,2) DEFAULT NULL COMMENT 'pH',
+  `ammonium_ion_mg_l` decimal(10,3) DEFAULT NULL COMMENT '铵离子(mg/L)',
+  `ammonia_nitrogen_mg_l` decimal(10,3) DEFAULT NULL COMMENT '氨氮(mg/L)',
+  `salinity_ppt` decimal(10,3) DEFAULT NULL COMMENT '盐度(ppt)',
+  `suspended_solids_mg_l` decimal(10,3) DEFAULT NULL COMMENT '悬浮物(mg/L)',
+  `transparency_cm` decimal(10,1) DEFAULT NULL COMMENT '透明度(cm)',
+  `creator` varchar(64) DEFAULT '' COMMENT '创建者',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updater` varchar(64) DEFAULT '' COMMENT '更新者',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
+  `tenant_id` bigint NOT NULL DEFAULT '0' COMMENT '租户编号',
+  PRIMARY KEY (`id`),
+  KEY `idx_water_quality_station_pk_id` (`station_pk_id`),
+  KEY `idx_water_quality_record_date` (`record_date`),
+  KEY `idx_water_quality_tenant_id` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='水质监测记录';
+
+CREATE TABLE IF NOT EXISTS `env_hydrology_record` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `station_pk_id` bigint DEFAULT NULL COMMENT '关联监测站点 ID',
+  `station_name` varchar(100) DEFAULT NULL COMMENT '站点名称',
+  `record_date` datetime NOT NULL COMMENT '监测日期',
+  `battery_voltage_v` decimal(10,2) DEFAULT NULL COMMENT '电池电压(V)',
+  `cumulative_flow_m3` decimal(15,3) DEFAULT NULL COMMENT '累计流量(m³)',
+  `average_velocity_ms` decimal(10,3) DEFAULT NULL COMMENT '平均流速(m/s)',
+  `average_flow_m3s` decimal(10,3) DEFAULT NULL COMMENT '平均流量(m³/s)',
+  `water_depth_m` decimal(10,3) DEFAULT NULL COMMENT '水深(m)',
+  `creator` varchar(64) DEFAULT '' COMMENT '创建者',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updater` varchar(64) DEFAULT '' COMMENT '更新者',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
+  `tenant_id` bigint NOT NULL DEFAULT '0' COMMENT '租户编号',
+  PRIMARY KEY (`id`),
+  KEY `idx_env_hydrology_station_pk_id` (`station_pk_id`),
+  KEY `idx_env_hydrology_record_date` (`record_date`),
+  KEY `idx_env_hydrology_tenant_id` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='环境水文监测记录';
+
+CREATE TABLE IF NOT EXISTS `env_meteorology_record` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `station_pk_id` bigint DEFAULT NULL COMMENT '关联监测站点 ID',
+  `station_id` varchar(100) DEFAULT NULL COMMENT '设备标识',
+  `station_name` varchar(100) DEFAULT NULL COMMENT '站点名称',
+  `record_date` datetime NOT NULL COMMENT '监测日期',
+  `battery_voltage_v` decimal(10,2) DEFAULT NULL COMMENT '电池电压(V)',
+  `wind_direction_deg` decimal(10,2) DEFAULT NULL COMMENT '风向(°)',
+  `atmospheric_pressure_hpa` decimal(10,2) DEFAULT NULL COMMENT '大气压力(hPa)',
+  `air_temperature_c` decimal(10,2) DEFAULT NULL COMMENT '空气温度(℃)',
+  `air_humidity_pct` decimal(10,2) DEFAULT NULL COMMENT '空气湿度(%)',
+  `wind_speed_ms` decimal(10,2) DEFAULT NULL COMMENT '风速(m/s)',
+  `rainfall_mm` decimal(10,2) DEFAULT NULL COMMENT '雨量(mm)',
+  `creator` varchar(64) DEFAULT '' COMMENT '创建者',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updater` varchar(64) DEFAULT '' COMMENT '更新者',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
+  `tenant_id` bigint NOT NULL DEFAULT '0' COMMENT '租户编号',
+  PRIMARY KEY (`id`),
+  KEY `idx_env_meteorology_station_pk_id` (`station_pk_id`),
+  KEY `idx_env_meteorology_station_date` (`station_id`, `record_date`),
+  KEY `idx_env_meteorology_record_date` (`record_date`),
+  KEY `idx_env_meteorology_tenant_id` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='环境气象监测记录';
+
+CREATE TABLE IF NOT EXISTS `sw_hydrology_record` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `station_pk_id` bigint DEFAULT NULL COMMENT '关联监测站点 ID',
+  `station_name` varchar(100) DEFAULT NULL COMMENT '站点名称',
+  `record_date` datetime NOT NULL COMMENT '监测日期',
+  `battery_voltage_v` decimal(10,2) DEFAULT NULL COMMENT '电池电压(V)',
+  `cumulative_flow_m3` decimal(15,3) DEFAULT NULL COMMENT '累计流量(m³)',
+  `average_velocity_ms` decimal(10,3) DEFAULT NULL COMMENT '平均流速(m/s)',
+  `average_flow_m3s` decimal(10,3) DEFAULT NULL COMMENT '平均流量(m³/s)',
+  `water_depth_m` decimal(10,3) DEFAULT NULL COMMENT '水深(m)',
+  `creator` varchar(64) DEFAULT '' COMMENT '创建者',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updater` varchar(64) DEFAULT '' COMMENT '更新者',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
+  `tenant_id` bigint NOT NULL DEFAULT '0' COMMENT '租户编号',
+  PRIMARY KEY (`id`),
+  KEY `idx_hydrology_station_pk_id` (`station_pk_id`),
+  KEY `idx_hydrology_record_date` (`record_date`),
+  KEY `idx_hydrology_tenant_id` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='水文监测记录';
+
+CREATE TABLE IF NOT EXISTS `meteorology_record` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `station_pk_id` bigint DEFAULT NULL COMMENT '关联监测站点 ID',
+  `station_id` varchar(100) DEFAULT NULL COMMENT '兼容旧设备标识',
+  `station_name` varchar(100) DEFAULT NULL COMMENT '站点名称',
+  `record_date` datetime NOT NULL COMMENT '监测日期',
+  `battery_voltage_v` decimal(10,2) DEFAULT NULL COMMENT '电池电压(V)',
+  `wind_direction_deg` decimal(10,2) DEFAULT NULL COMMENT '风向(°)',
+  `atmospheric_pressure_hpa` decimal(10,2) DEFAULT NULL COMMENT '大气压力(hPa)',
+  `air_temperature_c` decimal(10,2) DEFAULT NULL COMMENT '空气温度(℃)',
+  `air_humidity_pct` decimal(10,2) DEFAULT NULL COMMENT '空气湿度(%)',
+  `wind_speed_ms` decimal(10,2) DEFAULT NULL COMMENT '风速(m/s)',
+  `rainfall_mm` decimal(10,2) DEFAULT NULL COMMENT '雨量(mm)',
+  `creator` varchar(64) DEFAULT '' COMMENT '创建者',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updater` varchar(64) DEFAULT '' COMMENT '更新者',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
+  `tenant_id` bigint NOT NULL DEFAULT '0' COMMENT '租户编号',
+  PRIMARY KEY (`id`),
+  KEY `idx_meteorology_station_pk_id` (`station_pk_id`),
+  KEY `idx_meteorology_station_date` (`station_id`, `record_date`),
+  KEY `idx_meteorology_record_date` (`record_date`),
+  KEY `idx_meteorology_tenant_id` (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='气象监测记录';

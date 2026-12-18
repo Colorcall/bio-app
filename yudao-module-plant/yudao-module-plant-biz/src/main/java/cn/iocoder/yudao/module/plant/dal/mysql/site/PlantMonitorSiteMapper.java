@@ -29,8 +29,9 @@ public interface PlantMonitorSiteMapper extends BaseMapperX<PlantMonitorSiteDO> 
                     .or().like(PlantMonitorSiteDO::getCode, reqVO.getCode()));
         }
         if (reqVO.getType() != null) {
-            wrapper.apply("EXISTS (SELECT 1 FROM plant_monitor_record r " +
-                    "WHERE r.site_id = plant_monitor_site.id AND r.type = {0} AND r.deleted = 0)", reqVO.getType());
+            wrapper.and(w -> w.eq(PlantMonitorSiteDO::getType, reqVO.getType())
+                    .or().apply("EXISTS (SELECT 1 FROM plant_monitor_record r " +
+                            "WHERE r.site_id = plant_monitor_site.id AND r.type = {0} AND r.deleted = 0)", reqVO.getType()));
         }
         wrapper.orderByDesc(PlantMonitorSiteDO::getId);
         return selectPage(reqVO, wrapper);
@@ -48,8 +49,9 @@ public interface PlantMonitorSiteMapper extends BaseMapperX<PlantMonitorSiteDO> 
         }
         wrapper.inIfPresent(PlantMonitorSiteDO::getId, reqVO.getIds());
         if (reqVO.getType() != null) {
-            wrapper.apply("EXISTS (SELECT 1 FROM plant_monitor_record r " +
-                    "WHERE r.site_id = plant_monitor_site.id AND r.type = {0} AND r.deleted = 0)", reqVO.getType());
+            wrapper.and(w -> w.eq(PlantMonitorSiteDO::getType, reqVO.getType())
+                    .or().apply("EXISTS (SELECT 1 FROM plant_monitor_record r " +
+                            "WHERE r.site_id = plant_monitor_site.id AND r.type = {0} AND r.deleted = 0)", reqVO.getType()));
         }
         wrapper.orderByDesc(PlantMonitorSiteDO::getId);
         return selectList(wrapper);
@@ -75,11 +77,31 @@ public interface PlantMonitorSiteMapper extends BaseMapperX<PlantMonitorSiteDO> 
         LambdaQueryWrapperX<PlantMonitorSiteDO> wrapper = new LambdaQueryWrapperX<PlantMonitorSiteDO>()
                 .eqIfPresent(PlantMonitorSiteDO::getCode, code);
         if (type != null) {
-            wrapper.apply("EXISTS (SELECT 1 FROM plant_monitor_record r " +
-                    "WHERE r.site_id = plant_monitor_site.id AND r.type = {0} AND r.deleted = 0)", type);
+            wrapper.and(w -> w.eq(PlantMonitorSiteDO::getType, type)
+                    .or().apply("EXISTS (SELECT 1 FROM plant_monitor_record r " +
+                            "WHERE r.site_id = plant_monitor_site.id AND r.type = {0} AND r.deleted = 0)", type));
         }
         wrapper.orderByDesc(PlantMonitorSiteDO::getId);
         List<PlantMonitorSiteDO> list = selectList(wrapper);
+        return list == null || list.isEmpty() ? null : list.get(0);
+    }
+
+    /**
+     * 根据编码 + 样地表监测类型查询监测点位，用于唯一性校验和导入更新。
+     */
+    default PlantMonitorSiteDO selectByCodeAndSiteType(String code, Integer type) {
+        List<PlantMonitorSiteDO> list = selectList(new LambdaQueryWrapperX<PlantMonitorSiteDO>()
+                .eqIfPresent(PlantMonitorSiteDO::getCode, code)
+                .eqIfPresent(PlantMonitorSiteDO::getType, type)
+                .orderByDesc(PlantMonitorSiteDO::getId));
+        return list == null || list.isEmpty() ? null : list.get(0);
+    }
+
+    default PlantMonitorSiteDO selectByCodeAndSiteTypeIsNull(String code) {
+        List<PlantMonitorSiteDO> list = selectList(new LambdaQueryWrapperX<PlantMonitorSiteDO>()
+                .eqIfPresent(PlantMonitorSiteDO::getCode, code)
+                .isNull(PlantMonitorSiteDO::getType)
+                .orderByDesc(PlantMonitorSiteDO::getId));
         return list == null || list.isEmpty() ? null : list.get(0);
     }
 

@@ -14,6 +14,8 @@ import java.time.LocalDateTime;
 @ToString(callSuper = true)
 public class BioAnimalsRespVO extends BioAnimalsBaseVO {
 
+    private Boolean classificationIncomplete;
+
     @Schema(description = "动物ID", requiredMode = Schema.RequiredMode.REQUIRED, example = "1024")
     private Long animalId;
 

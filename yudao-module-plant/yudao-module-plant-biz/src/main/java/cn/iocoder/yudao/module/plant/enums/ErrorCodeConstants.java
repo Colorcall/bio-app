@@ -14,6 +14,7 @@ public interface ErrorCodeConstants {
     ErrorCode PLANT_MONITOR_SITE_CODE_DUPLICATE = new ErrorCode(1024000002, "监测点位编码已存在");
     ErrorCode PLANT_MONITOR_SITE_TYPE_CHANGE_FORBIDDEN = new ErrorCode(1024000003, "该样地已有监测记录，不允许修改监测类型");
     ErrorCode PLANT_MONITOR_RECORD_TYPE_MISMATCH_SITE = new ErrorCode(1024000004, "监测记录类型与样地类型不一致");
+    ErrorCode PLANT_MONITOR_SITE_HAS_QUADRATS = new ErrorCode(1024000005, "该样地下已有样方，请确认是否同步删除样方");
 
     // ========== 样方相关 ==========
     ErrorCode PLANT_QUADRAT_NOT_EXISTS = new ErrorCode(1024000101, "样方不存在");

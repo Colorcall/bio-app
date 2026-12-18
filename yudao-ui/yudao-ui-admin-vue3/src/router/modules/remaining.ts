@@ -982,6 +982,29 @@ const remainingRouter: AppRouteRecordRaw[] = [
     ]
   },
   {
+    // App 审核菜单通常由后端动态注册；保留同名兼容路由，避免在旧会话或
+    // 直接访问深层链接时先被 404 路由匹配。动态菜单加载后会替换该子路由。
+    path: '/app',
+    component: Layout,
+    redirect: '/app/submission',
+    name: 'AppSubmissionFallbackRoot',
+    meta: {
+      hidden: true
+    },
+    children: [
+      {
+        path: 'submission',
+        component: () => import('@/views/app/submission/index.vue'),
+        name: 'AppSubmissionReview',
+        meta: {
+          title: '数据审核',
+          hidden: true,
+          noCache: false
+        }
+      }
+    ]
+  },
+  {
     path: '/:pathMatch(.*)*',
     component: () => import('@/views/Error/404.vue'),
     name: '',

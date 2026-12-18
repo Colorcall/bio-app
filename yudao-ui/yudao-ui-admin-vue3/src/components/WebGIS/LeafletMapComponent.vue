@@ -1,6 +1,21 @@
 <template>
   <div class="leaflet-map-container">
     <div ref="mapRef" class="leaflet-map"></div>
+    <div
+      v-if="splitViewEnabled"
+      class="split-view-divider"
+      :style="{ left: `${splitViewPosition}%` }"
+      role="separator"
+      aria-label="分屏对比分隔线"
+      aria-orientation="vertical"
+      :aria-valuenow="splitViewPosition"
+      tabindex="0"
+      @mousedown="startSplitViewDrag"
+      @keydown.left.prevent="updateSplitViewPosition(splitViewPosition - 2)"
+      @keydown.right.prevent="updateSplitViewPosition(splitViewPosition + 2)"
+    >
+      <span class="split-view-divider-handle">↔</span>
+    </div>
     <div v-if="loading" class="leaflet-loading">
       <span>地图加载中...</span>
     </div>
@@ -74,9 +89,9 @@
       </div>
     </div>
 
-    <!-- Mouse Coordinates -->
+    <!-- Mouse Coordinates (DMS format) -->
     <div v-if="currentMouseCoords" class="leaflet-mouse-coords">
-      {{ currentMouseCoords.lng }}, {{ currentMouseCoords.lat }}
+      {{ formatDms(currentMouseCoords.lng, 'lng') }}, {{ formatDms(currentMouseCoords.lat, 'lat') }}
     </div>
 
     <!-- Location Dialog -->
@@ -234,7 +249,8 @@ import * as L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { LayerVO } from '@/api/webgis/layer'
 import { getLayerList } from '@/api/webgis/layer'
-import { getTenantId } from '@/utils/auth'
+import { createGeoServerTileTicket } from '@/api/webgis/geoserver'
+import { requireTenantId } from '@/utils/auth'
 
 interface WmsLayerState extends LayerVO {
   leaflet?: L.TileLayer.WMS | L.GeoJSON
@@ -261,6 +277,24 @@ const loading = ref(true)
 // Vue's deep reactivity breaks Leaflet's internal _map references causing "Cannot read properties of null" errors
 const map = shallowRef<L.Map | null>(null)
 const wmsLayers = shallowRef<WmsLayerState[]>([])
+const tileErrorLayers = new Set<string | number>()
+const splitViewEnabled = ref(false)
+const splitViewPosition = ref(50)
+const splitViewLeftLayerId = ref<number | null>(null)
+const splitViewRightLayerId = ref<number | null>(null)
+const splitViewOriginalStates = new Map<number, { pane?: string; visible: boolean; opacity?: number }>()
+const splitViewLeftPaneName = 'split-view-left-pane'
+const splitViewRightPaneName = 'split-view-right-pane'
+const splitViewOverlayOpacity = 0.35
+
+const getTileTicket = async (layerId: number, datasourceId?: number) => {
+  const response: any = await createGeoServerTileTicket(layerId, datasourceId)
+  const ticket = response?.ticket ?? response?.data?.ticket
+  if (!ticket) {
+    throw new Error('未能获取 GeoServer 图层访问票据')
+  }
+  return ticket as string
+}
 
 // Measurement state - use shallowRef for Leaflet objects
 const measurePoints = shallowRef<L.LatLng[]>([])
@@ -290,6 +324,10 @@ const measureDistanceActive = ref(false)
 const currentBasemap = ref('osm')
 // Use shallowRef for Leaflet TileLayer to prevent Vue proxy
 const currentBasemapLayer = shallowRef<L.TileLayer | null>(null)
+const splitViewBasemapLayers = shallowRef<{ left: L.TileLayer | null; right: L.TileLayer | null }>({
+  left: null,
+  right: null
+})
 const defaultCenter: [number, number] = [39.9085, 116.3975]
 const defaultZoom = 5
 
@@ -332,6 +370,17 @@ const basemapOptions = ref([
   }
 ])
 
+const createBasemapLayer = (basemapId: string, pane?: string) => {
+  const basemap = basemapOptions.value.find(b => b.id === basemapId)
+  if (!basemap) return null
+
+  return markRaw(L.tileLayer(basemap.url, {
+    maxZoom: 19,
+    attribution: basemap.attribution,
+    ...(pane ? { pane } : {})
+  }))
+}
+
 const initMap = () => {
   if (!mapRef.value) return
 
@@ -345,16 +394,14 @@ const initMap = () => {
 
   // Create initial basemap layer and store it for later switching
   // Mark as raw to prevent Vue proxy interference
-  const initialBasemap = markRaw(L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap contributors'
-  }))
+  const initialBasemap = createBasemapLayer('osm')
+  if (!initialBasemap) return
   initialBasemap.addTo(m)
   currentBasemapLayer.value = initialBasemap
   currentBasemap.value = 'osm'
 
-  // Scale Control
-  L.control.scale().addTo(m)
+  // Scale Control (metric only, no miles)
+  L.control.scale({ imperial: false }).addTo(m)
 
   // Mouse Coordinates
   m.on('mousemove', (e) => {
@@ -522,6 +569,18 @@ const selectSearchResult = (result: any) => {
 }
 
 const currentMouseCoords = ref<{ lat: number; lng: number } | null>(null)
+
+// Format decimal degrees to DMS (degrees, minutes, seconds)
+const formatDms = (dd: number, axis: 'lat' | 'lng'): string => {
+  const dir = axis === 'lat' ? (dd >= 0 ? 'N' : 'S') : (dd >= 0 ? 'E' : 'W')
+  const abs = Math.abs(dd)
+  const d = Math.floor(abs)
+  const mFloat = (abs - d) * 60
+  const m = Math.floor(mFloat)
+  const s = ((mFloat - m) * 60).toFixed(1)
+  return `${d}°${m}′${s}″${dir}`
+}
+
 const showLocationDialog = ref(false)
 const inputLocation = ref({ lat: '', lng: '' })
 const coordFormat = ref<'dd' | 'dms'>('dd')
@@ -728,6 +787,80 @@ const onMapClick = async (e: L.LeafletMouseEvent) => {
   }
 }
 
+// Helper: detect if a value looks like an image URL
+const isImageUrl = (value: any): boolean => {
+  if (typeof value !== 'string') return false
+  const v = value.trim().toLowerCase()
+  // Check common image extensions
+  if (/\.(jpg|jpeg|png|gif|bmp|webp|svg|tiff|ico)(\?.*)?$/i.test(v)) return true
+  // Check data URI images
+  if (v.startsWith('data:image/')) return true
+  // Check common image hosting patterns
+  if (/^https?:\/\/.*\/(.*\.(jpg|jpeg|png|gif|webp))/i.test(v)) return true
+  return false
+}
+
+// Helper: format property value for display
+const formatPropertyValue = (_key: string, value: any): string => {
+  if (value === null || value === undefined || value === '') return '<span class="fi-empty">--</span>'
+  if (typeof value === 'number') {
+    return `<span class="fi-number">${Number.isInteger(value) ? value : value.toFixed(4)}</span>`
+  }
+  if (typeof value === 'boolean') {
+    return `<span class="fi-bool">${value ? '✓' : '✗'}</span>`
+  }
+  return `<span class="fi-text">${String(value)}</span>`
+}
+
+// Helper: build rich card HTML for a single feature
+const buildFeatureCardHtml = (layerName: string, properties: Record<string, any>): string => {
+  const entries = Object.entries(properties || {})
+  if (entries.length === 0) return ''
+
+  // Separate image properties from regular properties
+  const imageEntries: [string, string][] = []
+  const regularEntries: [string, any][] = []
+
+  for (const [key, value] of entries) {
+    // Skip internal/geometry fields
+    if (key.startsWith('_') || key === 'geometry' || key === 'bbox') continue
+    if (isImageUrl(value)) {
+      imageEntries.push([key, String(value)])
+    } else {
+      regularEntries.push([key, value])
+    }
+  }
+
+  let html = `<div class="fi-card">`
+  html += `<div class="fi-card-header"><span class="fi-layer-icon">📍</span><span class="fi-layer-name">${layerName}</span></div>`
+
+  // Regular attributes table
+  if (regularEntries.length > 0) {
+    html += `<div class="fi-card-body"><table class="fi-table">`
+    for (const [key, value] of regularEntries) {
+      html += `<tr><td class="fi-key">${key}</td><td class="fi-value">${formatPropertyValue(key, value)}</td></tr>`
+    }
+    html += `</table></div>`
+  }
+
+  // Image gallery
+  if (imageEntries.length > 0) {
+    html += `<div class="fi-card-images">`
+    for (const [key, url] of imageEntries) {
+      html += `<div class="fi-img-item">`
+      html += `<div class="fi-img-label">${key}</div>`
+      html += `<a href="${url}" target="_blank" rel="noopener" title="点击查看大图">`
+      html += `<img src="${url}" alt="${key}" class="fi-img" onerror="this.style.display='none';this.nextElementSibling.style.display='block'" />`
+      html += `<span class="fi-img-error" style="display:none">图片加载失败</span>`
+      html += `</a></div>`
+    }
+    html += `</div>`
+  }
+
+  html += `</div>`
+  return html
+}
+
 const identifyWmsLayers = async (latlng: L.LatLng) => {
   if (!map.value) return
 
@@ -763,8 +896,8 @@ const identifyWmsLayers = async (latlng: L.LatLng) => {
       srs: crs.code,
       x: Math.round(point.x).toString(),
       y: Math.round(point.y).toString(),
-      info_format: 'application/json', // Request JSON for better parsing
-      feature_count: '1'
+      info_format: 'application/json',
+      feature_count: '5'
     })
     
     // Append layerId for backend proxy resolution
@@ -781,13 +914,10 @@ const identifyWmsLayers = async (latlng: L.LatLng) => {
       if (resp.ok) {
         const data = await resp.json()
         if (data.features && data.features.length > 0) {
-           const feature = data.features[0]
-           let content = `<div class="popup-section"><h5>${layer.name}</h5><table>`
-           for (const [key, value] of Object.entries(feature.properties || {})) {
-             content += `<tr><td><strong>${key}</strong></td><td>${value}</td></tr>`
-           }
-           content += '</table></div>'
-           popupContent.push(content)
+          for (const feature of data.features) {
+            const cardHtml = buildFeatureCardHtml(layer.name, feature.properties)
+            if (cardHtml) popupContent.push(cardHtml)
+          }
         }
       }
     } catch (err) {
@@ -796,9 +926,13 @@ const identifyWmsLayers = async (latlng: L.LatLng) => {
   }
 
   if (popupContent.length > 0) {
-    L.popup()
+    L.popup({
+      maxWidth: 380,
+      maxHeight: 450,
+      className: 'fi-popup'
+    })
       .setLatLng(latlng)
-      .setContent(`<div class="wms-popup">${popupContent.join('<hr/>')}</div>`)
+      .setContent(`<div class="fi-popup-container">${popupContent.join('')}</div>`)
       .openOn(map.value)
   }
 }
@@ -1349,10 +1483,11 @@ const exportMapImage = () => {
 const toggleFullscreen = () => {
   const container = mapRef.value?.parentElement
   if (!container) return
+  const fullscreenTarget = container.closest<HTMLElement>('.app-container') || container
 
   if (!isFullscreen.value) {
-    if (container.requestFullscreen) {
-      container.requestFullscreen()
+    if (fullscreenTarget.requestFullscreen) {
+      fullscreenTarget.requestFullscreen()
     }
     isFullscreen.value = true
   } else {
@@ -1420,16 +1555,19 @@ const switchBasemap = (basemapId: string) => {
 
   // Add new basemap - mark as raw to prevent Vue proxy interference
   console.log('[LeafletMap] Adding new basemap layer')
-  const newLayer = markRaw(L.tileLayer(basemap.url, {
-    maxZoom: 19,
-    attribution: basemap.attribution
-  }))
-  
-  newLayer.addTo(map.value)
-  newLayer.bringToBack()
+  const newLayer = createBasemapLayer(basemapId)
+  if (!newLayer) return
+
+  if (splitViewEnabled.value) {
+    newLayer.remove()
+  } else {
+    newLayer.addTo(map.value)
+    newLayer.bringToBack()
+  }
   
   currentBasemapLayer.value = newLayer
   currentBasemap.value = basemapId
+  if (splitViewEnabled.value) createSplitViewBasemapLayers()
   showBasemapPanel.value = false
   
   console.log('[LeafletMap] Basemap switch complete')
@@ -1463,7 +1601,7 @@ const loadWmsLayers = async () => {
     list = list.filter(
       (l) =>
         (l.providerType ?? 'arcgis') === 'geoserver' &&
-        (l.serviceType ?? '').toLowerCase() === 'wms' &&
+        ['wms', 'layergroup'].includes((l.serviceType ?? '').toLowerCase()) &&
         !!l.workspace &&
         !!l.layerName
     )
@@ -1482,7 +1620,7 @@ const loadWmsLayers = async () => {
       return
     }
 
-    wmsLayers.value = list.map((l: LayerVO) => {
+    wmsLayers.value = await Promise.all(list.map(async (l: LayerVO) => {
       const layerState: WmsLayerState = {
         ...l,
         visible: l.visible !== false,
@@ -1491,27 +1629,25 @@ const loadWmsLayers = async () => {
 
       if (l.workspace && l.layerName) {
         const url = '/admin-api/webgis/geoserver/wms'
+        const legendUrl = '/admin-api/webgis/geoserver/legend'
         const layersParam = `${l.workspace}:${l.layerName}`
+        const ticket = await getTileTicket(l.id, l.datasourceId)
 
-        // Construct Legend URL with datasourceId for fallback
-        // We use the same proxy endpoint but with GetLegendGraphic request
+        // Construct Legend URL with datasourceId for fallback.
         const datasourceIdValue = l.datasourceId ? l.datasourceId.toString() : ''
         const legendParams = new URLSearchParams({
           layerId: l.id.toString(),
           ...(datasourceIdValue && { datasourceId: datasourceIdValue }),
           layer: layersParam,
-          service: 'WMS',
-          version: '1.1.0',
-          request: 'GetLegendGraphic',
+          ticket,
           format: 'image/png',
           width: '20',
           height: '20'
         })
-        layerState.legendUrl = `${url}?${legendParams.toString()}`
+        layerState.legendUrl = `${legendUrl}?${legendParams.toString()}`
 
-        // Use layer ID as a query param to help backend resolve datasource
-        // Also pass tenant-id for tenant context (required for backend layer lookup)
-        const tenantIdValue = getTenantId() || '1'
+        // Use a short-lived, tenant and layer-bound ticket. Never put a tenant
+        // identifier or long-lived access token into a browser image URL.
         const tileLayer = L.tileLayer.wms(url, {
           layers: layersParam,
           format: 'image/png',
@@ -1523,8 +1659,7 @@ const loadWmsLayers = async () => {
           layerId: l.id,
           // Pass datasourceId as fallback for dynamic layer resolution
           ...(l.datasourceId && { datasourceId: l.datasourceId }),
-          // Pass tenant-id for tenant context
-          'tenant-id': tenantIdValue
+          ticket
         } as any) // Cast to any to allow custom params
 
         // Mark Leaflet layer as raw to prevent Vue proxy interference
@@ -1532,10 +1667,12 @@ const loadWmsLayers = async () => {
         
         // Add error handling for WMS layer
         tileLayer.on('tileerror', (error: any) => {
-          console.error(`[LeafletMap] WMS tile error for ${l.name}:`, error)
-          // Log the actual URL that failed
-          if (error.tile && error.tile.src) {
-            console.error(`[LeafletMap] Failed tile URL: ${error.tile.src}`)
+          const key = l.id ?? `${l.workspace}:${l.layerName}`
+          if (!tileErrorLayers.has(key)) {
+            tileErrorLayers.add(key)
+            console.warn(`[LeafletMap] WMS tile failed for ${l.name}; suppressing repeated tile errors for this layer.`, {
+              url: error.tile?.src
+            })
           }
         })
         tileLayer.on('tileload', () => {
@@ -1551,7 +1688,7 @@ const loadWmsLayers = async () => {
       }
 
       return layerState
-    })
+    }))
     
     console.log(`[LeafletMap] Loaded ${wmsLayers.value.length} WMS layers`)
   } catch (e) {
@@ -1608,7 +1745,7 @@ const loadWfsLayers = async () => {
       // Fetch GeoJSON data
       const url = '/admin-api/webgis/geoserver/wfs'
       const typeName = `${l.workspace}:${l.layerName}`
-      const tenantIdValue = String(getTenantId() || '1')
+      const tenantIdValue = requireTenantId()
       const params = new URLSearchParams({
         layerId: l.id.toString(),
         service: 'WFS',
@@ -1628,14 +1765,16 @@ const loadWfsLayers = async () => {
         if (response.ok) {
             const geojson = await response.json()
             const geoJsonLayer = L.geoJSON(geojson, {
-                onEachFeature: (feature, layer) => {
+                onEachFeature: (feature, featureLayer) => {
                     if (feature.properties) {
-                        let popupContent = '<div class="popup-content"><table>'
-                        for (const [key, value] of Object.entries(feature.properties)) {
-                            popupContent += `<tr><td><strong>${key}</strong></td><td>${value}</td></tr>`
+                        const cardHtml = buildFeatureCardHtml(l.name, feature.properties)
+                        if (cardHtml) {
+                            featureLayer.bindPopup(cardHtml, {
+                                maxWidth: 380,
+                                maxHeight: 450,
+                                className: 'fi-popup'
+                            })
                         }
-                        popupContent += '</table></div>'
-                        layer.bindPopup(popupContent)
                     }
                 }
             })
@@ -1652,7 +1791,7 @@ const loadWfsLayers = async () => {
             if (layerState.visible) {
                 geoJsonLayer.addTo(m)
             }
-            wmsLayers.value.push(layerState)
+            wmsLayers.value = [...wmsLayers.value, layerState]
         }
       } catch (err) {
         console.error(`Error loading WFS layer ${l.name}:`, err)
@@ -1736,7 +1875,7 @@ const loadWmtsLayers = async () => {
     const m = map.value
     if (!m) return
 
-    const tenantIdValue = getTenantId() || '1'
+    const tenantIdValue = requireTenantId()
     
     for (const l of list) {
       const layerState: WmsLayerState = {
@@ -1788,10 +1927,10 @@ const loadWmtsLayers = async () => {
         tileLayer.addTo(m)
         tileLayer.bringToFront()
       }
-      
-      wmsLayers.value.push(layerState)
+
+      wmsLayers.value = [...wmsLayers.value, layerState]
     }
-    
+
     console.log(`[LeafletMap] Loaded ${list.length} WMTS layers`)
   } catch (e) {
     console.error('[LeafletMap] Error loading WMTS layers:', e)
@@ -1828,6 +1967,8 @@ watch(
 )
 
 onUnmounted(() => {
+  disableSplitView()
+  stopSplitViewDrag()
   if (map.value) {
     map.value.remove()
     map.value = null
@@ -1835,7 +1976,7 @@ onUnmounted(() => {
 })
 
 // Add a WMS layer dynamically
-const addWmsLayer = (layerConfig: {
+const addWmsLayer = async (layerConfig: {
   id: number
   name: string
   workspace: string
@@ -1843,6 +1984,7 @@ const addWmsLayer = (layerConfig: {
   datasourceId: number
   visible?: boolean
   opacity?: number
+  serviceType?: string
 }) => {
   const m = map.value
   if (!m) {
@@ -1858,22 +2000,21 @@ const addWmsLayer = (layerConfig: {
   }
 
   const url = '/admin-api/webgis/geoserver/wms'
+  const legendUrlBase = '/admin-api/webgis/geoserver/legend'
   const layersParam = `${layerConfig.workspace}:${layerConfig.layerName}`
-  const tenantIdValue = getTenantId() || '1'
+  const ticket = await getTileTicket(layerConfig.id, layerConfig.datasourceId)
 
   // Construct Legend URL
   const legendParams = new URLSearchParams({
     layerId: layerConfig.id.toString(),
     datasourceId: layerConfig.datasourceId.toString(),
-    service: 'WMS',
-    version: '1.1.0',
-    request: 'GetLegendGraphic',
     layer: layersParam,
+    ticket,
     format: 'image/png',
     width: '20',
     height: '20'
   })
-  const legendUrl = `${url}?${legendParams.toString()}`
+  const legendUrl = `${legendUrlBase}?${legendParams.toString()}`
 
   console.log(`[LeafletMap] Creating WMS layer with datasourceId: ${layerConfig.datasourceId}`)
   
@@ -1887,7 +2028,7 @@ const addWmsLayer = (layerConfig: {
     crs: L.CRS.EPSG3857,
     layerId: layerConfig.id,
     datasourceId: layerConfig.datasourceId,
-    'tenant-id': tenantIdValue
+    ticket
   } as any))
   
   console.log(`[LeafletMap] WMS layer options:`, tileLayer.wmsParams)
@@ -1903,15 +2044,17 @@ const addWmsLayer = (layerConfig: {
     legendUrl: legendUrl,
     leaflet: tileLayer,
     providerType: 'geoserver',
-    serviceType: 'wms'
+    serviceType: layerConfig.serviceType || 'wms'
   } as WmsLayerState
 
   // Add error handling
   tileLayer.on('tileerror', (error: any) => {
-    console.error(`[LeafletMap] WMS tile error for ${layerConfig.name}:`, error)
-    // Log the failed URL for debugging
-    if (error.tile?.src) {
-      console.error(`[LeafletMap] Failed tile URL: ${error.tile.src}`)
+    const key = layerConfig.id ?? `${layerConfig.workspace}:${layerConfig.layerName}`
+    if (!tileErrorLayers.has(key)) {
+      tileErrorLayers.add(key)
+      console.warn(`[LeafletMap] WMS tile failed for ${layerConfig.name}; suppressing repeated tile errors for this layer.`, {
+        url: error.tile?.src
+      })
     }
   })
   tileLayer.on('tileload', () => {
@@ -1924,7 +2067,7 @@ const addWmsLayer = (layerConfig: {
     tileLayer.bringToFront()
   }
 
-  wmsLayers.value.push(layerState)
+  wmsLayers.value = [...wmsLayers.value, layerState]
   console.log(`[LeafletMap] Layer ${layerConfig.name} added successfully`)
   return true
 }
@@ -1942,6 +2085,9 @@ const toggleLayerById = (layerId: number, visible: boolean) => {
   }
   
   layer.visible = visible
+  // Trigger reactivity by creating new array reference
+  wmsLayers.value = [...wmsLayers.value]
+
   const m = map.value
   if (!m) {
     console.warn(`[LeafletMap] Map not available`)
@@ -1998,7 +2144,9 @@ const setLayerOpacity = (layerId: number, opacity: number): boolean => {
   try {
     // Update the layer's opacity property
     layer.opacity = opacity
-    
+    // Trigger reactivity by creating new array reference
+    wmsLayers.value = [...wmsLayers.value]
+
     // Apply opacity to the Leaflet layer instance
     if ('setOpacity' in layer.leaflet && typeof layer.leaflet.setOpacity === 'function') {
       layer.leaflet.setOpacity(opacity)
@@ -2018,6 +2166,173 @@ const setLayerOpacity = (layerId: number, opacity: number): boolean => {
   }
 }
 
+const ensureSplitViewPane = (name: string) => {
+  const m = map.value
+  if (!m) return null
+  const pane = m.getPane(name) ?? m.createPane(name)
+  pane.style.left = '0'
+  pane.style.top = '0'
+  pane.style.overflow = 'hidden'
+  pane.style.zIndex = '650'
+  pane.style.pointerEvents = 'none'
+  return pane
+}
+
+const updateSplitViewPaneBounds = () => {
+  const size = map.value?.getSize()
+  if (!size) return
+  for (const paneName of [splitViewLeftPaneName, splitViewRightPaneName]) {
+    const pane = map.value?.getPane(paneName)
+    if (!pane) continue
+    pane.style.width = `${size.x}px`
+    pane.style.height = `${size.y}px`
+  }
+}
+
+const applySplitViewClip = () => {
+  const leftPane = map.value?.getPane(splitViewLeftPaneName)
+  const rightPane = map.value?.getPane(splitViewRightPaneName)
+  if (!leftPane || !rightPane) return
+  updateSplitViewPaneBounds()
+  leftPane.style.clipPath = `inset(0 ${100 - splitViewPosition.value}% 0 0)`
+  rightPane.style.clipPath = `inset(0 0 0 ${splitViewPosition.value}%)`
+}
+
+const updateSplitViewPosition = (position: number) => {
+  splitViewPosition.value = Math.min(100, Math.max(0, position))
+  applySplitViewClip()
+}
+
+const moveSplitViewLayer = (layer: WmsLayerState, pane?: string, visible = true) => {
+  const m = map.value
+  if (!m || !layer.leaflet) return
+  if (m.hasLayer(layer.leaflet)) m.removeLayer(layer.leaflet)
+  if (pane) layer.leaflet.options.pane = pane
+  else delete layer.leaflet.options.pane
+  layer.visible = visible
+  if (visible) {
+    layer.leaflet.addTo(m)
+    layer.leaflet.bringToFront?.()
+  }
+}
+
+const applyLeafletLayerOpacity = (layer: WmsLayerState, opacity: number) => {
+  layer.opacity = opacity
+  if (!layer.leaflet) return
+  if ('setOpacity' in layer.leaflet && typeof layer.leaflet.setOpacity === 'function') {
+    layer.leaflet.setOpacity(opacity)
+  } else if ('setStyle' in layer.leaflet && typeof layer.leaflet.setStyle === 'function') {
+    layer.leaflet.setStyle({ opacity, fillOpacity: opacity * 0.7 })
+  }
+}
+
+const removeSplitViewBasemapLayers = () => {
+  splitViewBasemapLayers.value.left?.remove()
+  splitViewBasemapLayers.value.right?.remove()
+  splitViewBasemapLayers.value = { left: null, right: null }
+}
+
+const createSplitViewBasemapLayers = () => {
+  const m = map.value
+  if (!m) return
+
+  removeSplitViewBasemapLayers()
+  const leftBasemap = createBasemapLayer(currentBasemap.value, splitViewLeftPaneName)
+  const rightBasemap = createBasemapLayer(currentBasemap.value, splitViewRightPaneName)
+  if (!leftBasemap || !rightBasemap) return
+
+  leftBasemap.addTo(m)
+  rightBasemap.addTo(m)
+  leftBasemap.bringToBack?.()
+  rightBasemap.bringToBack?.()
+  splitViewBasemapLayers.value = {
+    left: leftBasemap,
+    right: rightBasemap
+  }
+}
+
+const disableSplitView = () => {
+  const m = map.value
+  for (const [layerId, original] of splitViewOriginalStates) {
+    const layer = wmsLayers.value.find(item => Number(item.id) === layerId)
+    if (layer) {
+      applyLeafletLayerOpacity(layer, original.opacity ?? 1)
+      moveSplitViewLayer(layer, original.pane, original.visible)
+    }
+  }
+  splitViewOriginalStates.clear()
+  removeSplitViewBasemapLayers()
+  if (m && currentBasemapLayer.value && !m.hasLayer(currentBasemapLayer.value)) {
+    currentBasemapLayer.value.addTo(m)
+    currentBasemapLayer.value.bringToBack?.()
+  }
+  const leftPane = m?.getPane(splitViewLeftPaneName)
+  const rightPane = m?.getPane(splitViewRightPaneName)
+  if (leftPane) leftPane.style.clipPath = ''
+  if (rightPane) rightPane.style.clipPath = ''
+  splitViewEnabled.value = false
+  splitViewLeftLayerId.value = null
+  splitViewRightLayerId.value = null
+  wmsLayers.value = [...wmsLayers.value]
+}
+
+const enableSplitView = (leftLayerId: number, rightLayerId: number) => {
+  if (Number(leftLayerId) === Number(rightLayerId)) return false
+  const leftLayer = wmsLayers.value.find(layer => Number(layer.id) === Number(leftLayerId))
+  const rightLayer = wmsLayers.value.find(layer => Number(layer.id) === Number(rightLayerId))
+  if (!leftLayer?.leaflet || !rightLayer?.leaflet || !map.value) return false
+
+  disableSplitView()
+  ensureSplitViewPane(splitViewLeftPaneName)
+  ensureSplitViewPane(splitViewRightPaneName)
+  if (currentBasemapLayer.value) currentBasemapLayer.value.remove()
+  createSplitViewBasemapLayers()
+  for (const layer of wmsLayers.value) {
+    splitViewOriginalStates.set(Number(layer.id), {
+      pane: layer.leaflet?.options?.pane,
+      visible: layer.visible,
+      opacity: layer.opacity
+    })
+  }
+  for (const layer of wmsLayers.value) {
+    const isComparedLayer =
+      Number(layer.id) === Number(leftLayer.id) || Number(layer.id) === Number(rightLayer.id)
+    if (!isComparedLayer && layer.leaflet && map.value.hasLayer(layer.leaflet)) {
+      map.value.removeLayer(layer.leaflet)
+      layer.visible = false
+    }
+  }
+  moveSplitViewLayer(leftLayer, splitViewLeftPaneName)
+  moveSplitViewLayer(rightLayer, splitViewRightPaneName)
+  for (const layer of [leftLayer, rightLayer]) {
+    applyLeafletLayerOpacity(layer, Math.min(layer.opacity ?? 1, splitViewOverlayOpacity))
+  }
+  splitViewLeftLayerId.value = Number(leftLayer.id)
+  splitViewRightLayerId.value = Number(rightLayer.id)
+  splitViewEnabled.value = true
+  wmsLayers.value = [...wmsLayers.value]
+  applySplitViewClip()
+  return true
+}
+
+const moveSplitViewDivider = (event: MouseEvent) => {
+  const rect = mapRef.value?.getBoundingClientRect()
+  if (!rect?.width) return
+  updateSplitViewPosition((event.clientX - rect.left) / rect.width * 100)
+}
+
+const stopSplitViewDrag = () => {
+  document.removeEventListener('mousemove', moveSplitViewDivider)
+  document.removeEventListener('mouseup', stopSplitViewDrag)
+}
+
+const startSplitViewDrag = (event: MouseEvent) => {
+  event.preventDefault()
+  moveSplitViewDivider(event)
+  document.addEventListener('mousemove', moveSplitViewDivider)
+  document.addEventListener('mouseup', stopSplitViewDrag)
+}
+
 // Expose methods for parent component
 defineExpose({
   switchBasemap,
@@ -2027,7 +2342,12 @@ defineExpose({
   toggleLayerById,
   addWmsLayer,
   setLayerOpacity,
-  wmsLayers
+  wmsLayers,
+  enableSplitView,
+  updateSplitViewPosition,
+  disableSplitView,
+  splitViewEnabled,
+  splitViewPosition
 })
 </script>
 
@@ -2041,6 +2361,36 @@ defineExpose({
   width: 100%;
   height: 100%;
   z-index: 1; /* Map layer - widgets should have higher z-index */
+}
+
+.split-view-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  z-index: 900;
+  cursor: ew-resize;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 0 0 1px rgba(31, 41, 55, 0.25), 0 0 12px rgba(31, 41, 55, 0.35);
+  transform: translateX(-50%);
+}
+
+.split-view-divider-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  color: white;
+  font-size: 20px;
+  font-weight: 700;
+  border-radius: 50%;
+  background: #1677ff;
+  box-shadow: 0 4px 12px rgba(22, 119, 255, 0.35);
+  transform: translate(-50%, -50%);
 }
 
 .leaflet-map {
@@ -2145,6 +2495,170 @@ defineExpose({
   opacity: 0.8;
 }
 
+/* ===== Feature Info Card Popup Styles ===== */
+:deep(.fi-popup .leaflet-popup-content-wrapper) {
+  border-radius: 12px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.18);
+  padding: 0;
+  overflow: hidden;
+}
+
+:deep(.fi-popup .leaflet-popup-content) {
+  margin: 0;
+  min-width: 280px;
+  max-width: 380px;
+}
+
+:deep(.fi-popup .leaflet-popup-tip) {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+:deep(.fi-popup-container) {
+  max-height: 420px;
+  overflow-y: auto;
+  font-size: 13px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+:deep(.fi-card) {
+  border-bottom: 1px solid #f0f0f0;
+}
+
+:deep(.fi-card:last-child) {
+  border-bottom: none;
+}
+
+:deep(.fi-card-header) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  background: linear-gradient(135deg, #409eff 0%, #337ecc 100%);
+  color: white;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+:deep(.fi-layer-icon) {
+  font-size: 16px;
+}
+
+:deep(.fi-layer-name) {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:deep(.fi-card-body) {
+  padding: 0;
+}
+
+:deep(.fi-table) {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+:deep(.fi-table tr) {
+  transition: background 0.15s;
+}
+
+:deep(.fi-table tr:hover) {
+  background: #f5f7fa;
+}
+
+:deep(.fi-table tr:nth-child(even)) {
+  background: #fafbfc;
+}
+
+:deep(.fi-table tr:nth-child(even):hover) {
+  background: #f0f2f5;
+}
+
+:deep(.fi-key) {
+  padding: 8px 12px;
+  font-weight: 500;
+  color: #606266;
+  white-space: nowrap;
+  width: 40%;
+  border-bottom: 1px solid #f5f5f5;
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+:deep(.fi-value) {
+  padding: 8px 12px;
+  color: #303133;
+  word-break: break-word;
+  border-bottom: 1px solid #f5f5f5;
+}
+
+:deep(.fi-number) {
+  font-family: 'SF Mono', Monaco, 'Cascadia Code', monospace;
+  color: #e6a23c;
+  font-weight: 500;
+}
+
+:deep(.fi-bool) {
+  font-weight: 600;
+}
+
+:deep(.fi-empty) {
+  color: #c0c4cc;
+  font-style: italic;
+}
+
+:deep(.fi-text) {
+  color: #303133;
+}
+
+:deep(.fi-card-images) {
+  padding: 12px;
+  background: #fafbfc;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+:deep(.fi-img-item) {
+  flex: 1 1 calc(50% - 5px);
+  min-width: 120px;
+}
+
+:deep(.fi-img-label) {
+  font-size: 11px;
+  color: #909399;
+  margin-bottom: 4px;
+  font-weight: 500;
+  text-transform: capitalize;
+}
+
+:deep(.fi-img) {
+  width: 100%;
+  max-height: 160px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid #ebeef5;
+  cursor: pointer;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+:deep(.fi-img:hover) {
+  transform: scale(1.03);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+:deep(.fi-img-error) {
+  display: block;
+  padding: 12px;
+  background: #fef0f0;
+  color: #f56c6c;
+  border-radius: 6px;
+  text-align: center;
+  font-size: 12px;
+}
+
+/* Legacy popup styles (backward compat) */
 :deep(.wms-popup) {
   max-height: 300px;
   overflow-y: auto;
@@ -2171,13 +2685,15 @@ defineExpose({
 .leaflet-mouse-coords {
   position: absolute;
   bottom: 5px;
-  left: 5px;
-  z-index: 1000;
-  background: rgba(255, 255, 255, 0.8);
-  padding: 2px 5px;
+  left: 110px;
+  z-index: 999;
+  background: rgba(255, 255, 255, 0.85);
+  padding: 2px 6px;
   font-size: 11px;
-  border-radius: 2px;
+  border-radius: 3px;
   pointer-events: none;
+  color: #409eff;
+  font-family: 'SF Mono', Monaco, 'Cascadia Code', monospace;
 }
 
 /* Leaflet Widgets Panel (Right Side) */

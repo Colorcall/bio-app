@@ -2,8 +2,10 @@ package cn.iocoder.yudao.module.webgis.biz.controller.admin.proxy;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils;
 import cn.iocoder.yudao.module.webgis.biz.service.geoserver.GeoServerClient;
 import cn.iocoder.yudao.module.webgis.biz.service.geoserver.GeoServerCapabilitiesService;
+import cn.iocoder.yudao.module.webgis.biz.service.geoserver.GeoServerTileCacheService;
 import cn.iocoder.yudao.module.webgis.biz.service.geoserver.GeoServerCapabilitiesService.CapabilitiesResult;
 import cn.iocoder.yudao.module.webgis.biz.controller.admin.datasource.vo.DatasourceRespVO;
 import cn.iocoder.yudao.module.webgis.biz.controller.admin.layer.vo.LayerRespVO;
@@ -11,11 +13,15 @@ import cn.iocoder.yudao.module.webgis.biz.framework.audit.WebGISAuditLogger;
 import cn.iocoder.yudao.module.webgis.biz.framework.metrics.WebGISMetrics;
 import cn.iocoder.yudao.module.webgis.biz.service.datasource.DatasourceService;
 import cn.iocoder.yudao.module.webgis.biz.service.layer.LayerService;
+import cn.iocoder.yudao.module.webgis.biz.config.WebgisGeoServerProperties;
+import cn.iocoder.yudao.module.webgis.biz.service.geometry.GeometryConversionService;
 import cn.iocoder.yudao.module.webgis.biz.service.security.CqlFilterValidator;
+import cn.iocoder.yudao.module.webgis.biz.service.security.GeoServerTileTicketService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -32,6 +38,7 @@ import cn.iocoder.yudao.module.webgis.biz.controller.admin.proxy.vo.SpatialQuery
 import javax.annotation.Resource;
 import javax.servlet.http.HttpServletRequest;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -61,6 +68,9 @@ public class GeoserverProxyController {
     private GeoServerCapabilitiesService capabilitiesService;
 
     @Resource
+    private GeoServerTileCacheService tileCacheService;
+
+    @Resource
     private LayerService layerService;
 
     @Resource
@@ -78,15 +88,64 @@ public class GeoserverProxyController {
     @Resource
     private CqlFilterValidator cqlFilterValidator;
 
+    @Resource
+    private WebgisGeoServerProperties geoServerProperties;
+
+    @Resource
+    private GeometryConversionService geometryConversionService;
+
+    @Resource
+    private GeoServerTileTicketService tileTicketService;
+
+    @PostMapping("/tile-ticket")
+    @Operation(summary = "创建 GeoServer 图层短期访问票据")
+    @PreAuthorize("@ss.hasPermission('webgis:geoserver:proxy')")
+    public CommonResult<Map<String, Object>> createTileTicket(
+            @RequestParam(value = "layerId", required = false) Long layerId,
+            @RequestParam(value = "datasourceId", required = false) Long datasourceId) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        Long userId = WebFrameworkUtils.getLoginUserId(request);
+        if (userId == null) {
+            throw new org.springframework.security.access.AccessDeniedException("登录用户信息缺失");
+        }
+
+        if (layerId != null) {
+            LayerRespVO layer = layerService.getLayer(layerId);
+            if (layer == null || !tenantId.equals(layer.getTenantId())) {
+                throw exception(GEOSERVER_LAYER_NOT_FOUND);
+            }
+            datasourceId = layer.getDatasourceId();
+        }
+        if (datasourceId == null) {
+            throw exception(GEOSERVER_DATASOURCE_NOT_CONFIGURED);
+        }
+        DatasourceRespVO datasource = datasourceService.getDatasource(datasourceId);
+        if (datasource == null || !tenantId.equals(datasource.getTenantId())) {
+            throw exception(DATASOURCE_NOT_EXISTS);
+        }
+
+        String ticket = tileTicketService.issue(tenantId, userId, layerId, datasourceId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ticket", ticket);
+        result.put("expiresInSeconds", geoServerProperties.getTileTicketTtlSeconds());
+        return success(result);
+    }
+
     @GetMapping(value = "/wms", produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)
     @Operation(summary = "代理调用 GeoServer WMS 接口")
+    // WMS tiles are loaded by browser image requests, so they cannot carry the
+    // normal Axios Authorization header. URL-level security still whitelists
+    // this proxy and tenant/layer validation below keeps requests scoped.
     public ResponseEntity<byte[]> proxyWms(@RequestParam Map<String, String> allParams) {
         long startTime = System.currentTimeMillis();
         webGISMetrics.recordGeoserverWmsRequest();
         log.debug("[proxyWms] Received request with params: {}", allParams);
         
-        // 1. 提取并验证租户上下文
-        Long tenantId = extractAndValidateTenant(allParams);
+        // Browser image requests cannot carry Authorization. Resolve the tenant
+        // exclusively from the short-lived ticket instead of a client supplied ID.
+        GeoServerTileTicketService.TileTicket tileTicket = requireTileTicket(allParams);
+        Long tenantId = tileTicket.getTenantId();
+        TenantContextHolder.setTenantId(tenantId);
         log.debug("[proxyWms] Validated tenant context: {}", tenantId);
 
         // 2. 提前提取 datasourceId（支持动态添加的图层：不一定存在于数据库）
@@ -178,6 +237,8 @@ public class GeoserverProxyController {
             }
             datasource = getDatasourceForLayer(firstLayer);
         }
+        tileTicketService.validateResource(tileTicket,
+                firstLayer == null ? null : firstLayer.getId(), datasource.getId());
         log.debug("[proxyWms] Using datasource: id={}, name={}, url={}", 
                 datasource.getId(), datasource.getName(), datasource.getUrl());
         
@@ -198,6 +259,7 @@ public class GeoserverProxyController {
         correctedParams.remove("DATASOURCEID");
         correctedParams.remove("tenant-id");
         correctedParams.remove("TENANT-ID");
+        correctedParams.remove("ticket");
         
         // 6. 审计日志记录
         auditLogger.logGeoServerProxyRequest("WMS", layersParam, datasource.getId(), request);
@@ -210,6 +272,17 @@ public class GeoserverProxyController {
         }
         if (correctedLayersParam != null && correctedLayersParam.contains(":")) {
             workspace = correctedLayersParam.split(":")[0];
+        }
+
+        String cacheKey = null;
+        if (isCacheableWmsTile(correctedParams)) {
+            cacheKey = tileCacheService.buildKey(tenantId, datasource.getId(), "wms", correctedParams);
+            byte[] cachedBody = tileCacheService.get(cacheKey);
+            if (cachedBody != null) {
+                webGISMetrics.recordGeoserverSuccess();
+                webGISMetrics.recordGeoserverResponseTime(System.currentTimeMillis() - startTime);
+                return cachedTileResponse(cachedBody, correctedParams);
+            }
         }
         
         // 8. 路由到正确的 GeoServer 实例（使用workspace-specific端点）
@@ -226,6 +299,10 @@ public class GeoserverProxyController {
             );
             webGISMetrics.recordGeoserverSuccess();
             webGISMetrics.recordGeoserverResponseTime(System.currentTimeMillis() - startTime);
+            if (cacheKey != null && response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                tileCacheService.put(cacheKey, response.getBody());
+                return withCacheHeaders(response, "MISS");
+            }
             return response;
         } catch (Exception e) {
             webGISMetrics.recordGeoserverFailure();
@@ -238,6 +315,7 @@ public class GeoserverProxyController {
 
     @GetMapping(value = "/wfs", produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)
     @Operation(summary = "代理调用 GeoServer WFS 接口")
+    @PreAuthorize("@ss.hasPermission('webgis:geoserver:proxy')")
     public ResponseEntity<byte[]> proxyWfs(@RequestParam Map<String, String> allParams) {
         long startTime = System.currentTimeMillis();
         webGISMetrics.recordGeoserverWfsRequest();
@@ -251,25 +329,79 @@ public class GeoserverProxyController {
         String layersParam = extractWfsTypeNameParameter(allParams);
         log.debug("[proxyWfs] TypeName parameter: {}", layersParam);
         
-        // 3. 验证图层权限
-        String[] layerNames = layersParam.split(",");
+        // 2.5 提取 datasourceId (支持动态图层，和 WMS 代理一致)
+        String datasourceIdStr = allParams.get("datasourceId");
+        if (datasourceIdStr == null) {
+            datasourceIdStr = allParams.get("DATASOURCEID");
+        }
+        if (datasourceIdStr == null) {
+            for (Map.Entry<String, String> entry : allParams.entrySet()) {
+                if ("datasourceid".equalsIgnoreCase(entry.getKey())) {
+                    datasourceIdStr = entry.getValue();
+                    break;
+                }
+            }
+        }
+
+        // 3. 验证图层权限 — 若有 datasourceId 且图层不在 DB 中，跳过 DB 校验
         LayerRespVO firstLayer = null;
-        for (String layerName : layerNames) {
-            LayerRespVO layer = validateLayerAccess(layerName.trim(), tenantId);
-            if (firstLayer == null) {
-                firstLayer = layer;
+        String[] layerNames = layersParam.split(",");
+        if (StringUtils.isNotBlank(datasourceIdStr)) {
+            // Try DB lookup but don't throw if not found (dynamic layer)
+            for (String layerName : layerNames) {
+                try {
+                    LayerRespVO layer = validateLayerAccess(layerName.trim(), tenantId);
+                    if (firstLayer == null) {
+                        firstLayer = layer;
+                    }
+                } catch (Exception e) {
+                    log.debug("[proxyWfs] Layer {} not in DB, will use datasourceId={}", layerName.trim(), datasourceIdStr);
+                }
+            }
+        } else {
+            for (String layerName : layerNames) {
+                LayerRespVO layer = validateLayerAccess(layerName.trim(), tenantId);
+                if (firstLayer == null) {
+                    firstLayer = layer;
+                }
             }
         }
         
-        // 4. 获取图层关联的数据源
-        DatasourceRespVO datasource = getDatasourceForLayer(firstLayer);
+        // 4. 获取数据源 — 支持通过 datasourceId 直接指定（用于动态图层）
+        DatasourceRespVO datasource = null;
+        if (StringUtils.isNotBlank(datasourceIdStr) && firstLayer == null) {
+            try {
+                Long datasourceId = Long.valueOf(datasourceIdStr);
+                datasource = datasourceService.getDatasource(datasourceId);
+                if (datasource != null && !tenantId.equals(datasource.getTenantId())) {
+                    log.warn("[proxyWfs] Tenant mismatch for datasourceId: {}", datasourceId);
+                    throw exception(GEOSERVER_TENANT_MISMATCH);
+                }
+            } catch (NumberFormatException e) {
+                log.warn("[proxyWfs] Invalid datasourceId format: {}", datasourceIdStr);
+            }
+        }
+        if (datasource == null) {
+            if (firstLayer == null) {
+                log.warn("[proxyWfs] No valid layer or datasource found for request");
+                throw exception(GEOSERVER_LAYER_NOT_FOUND);
+            }
+            datasource = getDatasourceForLayer(firstLayer);
+        }
         log.debug("[proxyWfs] Using datasource: id={}, name={}, url={}", 
                 datasource.getId(), datasource.getName(), datasource.getUrl());
         
-        // 5. 审计日志记录
+        // 5. 移除自定义参数，不应转发到 GeoServer
+        Map<String, String> forwardParams = new HashMap<>(allParams);
+        forwardParams.remove("datasourceId");
+        forwardParams.remove("DATASOURCEID");
+        forwardParams.remove("tenant-id");
+        forwardParams.remove("TENANT-ID");
+
+        // 6. 审计日志记录
         auditLogger.logGeoServerProxyRequest("WFS", layersParam, datasource.getId(), request);
         
-        // 6. 路由到正确的 GeoServer 实例
+        // 7. 路由到正确的 GeoServer 实例
         HttpHeaders headers = new HttpHeaders();
         try {
             webGISMetrics.incrementActiveConnections();
@@ -277,7 +409,7 @@ public class GeoserverProxyController {
                     datasource.getUrl(),
                     datasource.getUsername(),
                     datasource.getPassword(),
-                    new HashMap<>(allParams),
+                    forwardParams,
                     headers
             );
             webGISMetrics.recordGeoserverSuccess();
@@ -295,13 +427,41 @@ public class GeoserverProxyController {
     @GetMapping("/ping")
     @Operation(summary = "GeoServer 代理健康检查")
     @PreAuthorize("@ss.hasPermission('webgis:geoserver:proxy')")
-    public CommonResult<Boolean> ping() {
-        // 目前仅返回 true，后续可以通过 GeoServerClient 做一次轻量调用
-        return success(Boolean.TRUE);
+    public CommonResult<Map<String, Object>> ping() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        String baseUrl = geoServerProperties.getBaseUrl();
+        if (baseUrl == null || baseUrl.isEmpty()) {
+            result.put("ok", false);
+            result.put("details", "GeoServer baseUrl not configured");
+            return success(result);
+        }
+        long start = System.currentTimeMillis();
+        try {
+            int status = geoServerClient.ping(
+                    baseUrl,
+                    geoServerProperties.getUsername(),
+                    geoServerProperties.getPassword()
+            );
+            long elapsed = System.currentTimeMillis() - start;
+            boolean ok = status >= 200 && status < 300;
+            result.put("ok", ok);
+            result.put("status", status);
+            result.put("elapsedMs", elapsed);
+            result.put("details", ok ? "GeoServer reachable" : "GeoServer returned " + status);
+        } catch (Exception e) {
+            long elapsed = System.currentTimeMillis() - start;
+            result.put("ok", false);
+            result.put("elapsedMs", elapsed);
+            result.put("details", e.getMessage());
+            log.warn("[ping] GeoServer health check failed after {}ms: {}", elapsed, e.getMessage());
+        }
+        return success(result);
     }
 
     @GetMapping(value = "/legend", produces = MediaType.IMAGE_PNG_VALUE)
     @Operation(summary = "获取 GeoServer 图例图片 (GetLegendGraphic)")
+    // Legend graphics are also loaded as images and must follow the same auth
+    // model as WMS tiles.
     public ResponseEntity<byte[]> getLegendGraphic(
             @RequestParam("layerId") Long layerId,
             @RequestParam(value = "datasourceId", required = false) Long datasourceId,
@@ -315,8 +475,10 @@ public class GeoserverProxyController {
         log.debug("[getLegendGraphic] Request for layerId={}, datasourceId={}, layer={}, style={}, width={}, height={}", 
                 layerId, datasourceId, layerParam, style, width, height);
         
-        // 1. Extract and validate tenant
-        Long tenantId = extractAndValidateTenant(allParams);
+        // Legend images follow the same ticket-only boundary as WMS tiles.
+        GeoServerTileTicketService.TileTicket tileTicket = requireTileTicket(allParams);
+        Long tenantId = tileTicket.getTenantId();
+        TenantContextHolder.setTenantId(tenantId);
         
         // 2. Try to get layer from database first
         LayerRespVO layer = layerService.getLayer(layerId);
@@ -359,9 +521,10 @@ public class GeoserverProxyController {
             log.warn("[getLegendGraphic] Layer not found and no datasourceId provided: {}", layerId);
             return ResponseEntity.notFound().build();
         }
+        tileTicketService.validateResource(tileTicket, layer == null ? null : layer.getId(), datasource.getId());
         
         // 3. Call GeoServer
-        return geoServerClient.getLegendGraphic(
+        ResponseEntity<byte[]> response = geoServerClient.getLegendGraphic(
                 datasource.getUrl(),
                 datasource.getUsername(),
                 datasource.getPassword(),
@@ -371,10 +534,12 @@ public class GeoserverProxyController {
                 height,
                 format
         );
+        return withCacheHeaders(response, "BYPASS");
     }
 
     @GetMapping(value = "/capabilities", produces = MediaType.APPLICATION_XML_VALUE)
     @Operation(summary = "获取 GeoServer GetCapabilities")
+    @PreAuthorize("@ss.hasPermission('webgis:geoserver:proxy')")
     public ResponseEntity<byte[]> getCapabilities(
             @RequestParam("datasourceId") Long datasourceId,
             @RequestParam(value = "service", required = false, defaultValue = "WMS") String service,
@@ -397,16 +562,18 @@ public class GeoserverProxyController {
         }
         
         // 3. Call GeoServer
-        return geoServerClient.getCapabilities(
+        ResponseEntity<byte[]> response = geoServerClient.getCapabilities(
                 datasource.getUrl(),
                 datasource.getUsername(),
                 datasource.getPassword(),
                 service
         );
+        return withCacheHeaders(response, "BYPASS");
     }
 
     @GetMapping(value = "/wfs/query", produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "WFS GetFeature 查询")
+    @PreAuthorize("@ss.hasPermission('webgis:geoserver:proxy')")
     public ResponseEntity<byte[]> queryFeatures(
             @RequestParam("layerId") Long layerId,
             @RequestParam(value = "cqlFilter", required = false) String cqlFilter,
@@ -479,6 +646,7 @@ public class GeoserverProxyController {
 
     @GetMapping(value = "/wmts", produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)
     @Operation(summary = "代理调用 GeoServer WMTS 接口")
+    @PreAuthorize("@ss.hasPermission('webgis:geoserver:proxy')")
     public ResponseEntity<byte[]> proxyWmts(@RequestParam Map<String, String> allParams) {
         long startTime = System.currentTimeMillis();
         log.debug("[proxyWmts] Received request with params: {}", allParams);
@@ -551,6 +719,7 @@ public class GeoserverProxyController {
 
     @GetMapping(value = "/styles", produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "获取图层可用样式列表")
+    @PreAuthorize("@ss.hasPermission('webgis:geoserver:proxy')")
     public ResponseEntity<byte[]> getLayerStyles(
             @RequestParam("layerId") Long layerId,
             @RequestParam Map<String, String> allParams) {
@@ -586,6 +755,7 @@ public class GeoserverProxyController {
 
     @GetMapping(value = "/style", produces = "application/vnd.ogc.sld+xml")
     @Operation(summary = "获取 SLD 样式内容")
+    @PreAuthorize("@ss.hasPermission('webgis:geoserver:proxy')")
     public ResponseEntity<byte[]> getStyle(
             @RequestParam("styleName") String styleName,
             @RequestParam("datasourceId") Long datasourceId,
@@ -618,6 +788,7 @@ public class GeoserverProxyController {
 
     @PostMapping(value = "/spatial-query", produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "空间查询 - 基于绘制几何体查询要素")
+    @PreAuthorize("@ss.hasPermission('webgis:geoserver:proxy')")
     public CommonResult<String> spatialQuery(
             @RequestBody @Validated SpatialQueryReqVO req,
             @RequestParam Map<String, String> allParams) {
@@ -646,7 +817,7 @@ public class GeoserverProxyController {
         // 3. Convert GeoJSON geometry to WKT if needed
         String geometryForCql = req.getGeometry();
         if ("geojson".equalsIgnoreCase(req.getGeometryFormat()) && geometryForCql != null) {
-            geometryForCql = convertGeoJsonToWkt(geometryForCql);
+            geometryForCql = geometryConversionService.geoJsonToWkt(geometryForCql);
             if (geometryForCql == null || geometryForCql.isEmpty()) {
                 log.warn("[spatialQuery] Failed to convert GeoJSON to WKT");
                 return CommonResult.error(400, "几何体格式转换失败");
@@ -701,119 +872,10 @@ public class GeoserverProxyController {
         }
     }
 
-    /**
-     * Convert GeoJSON geometry to WKT format for CQL filter
-     * Simple implementation - for complex cases, consider using JTS
-     */
-    private static final int MAX_GEOJSON_SIZE = 1024 * 1024; // 1MB limit for GeoJSON input
-    
-    private String convertGeoJsonToWkt(String geoJson) {
-        try {
-            // Parse GeoJSON - simple extraction
-            // Expected format: {"type": "Polygon", "coordinates": [[[x,y], ...]]}
-            if (geoJson == null || geoJson.isEmpty()) {
-                return geoJson;
-            }
-            
-            // Security: Validate input size to prevent DoS attacks
-            if (geoJson.length() > MAX_GEOJSON_SIZE) {
-                log.warn("[convertGeoJsonToWkt] GeoJSON input too large: {} bytes (max: {})", 
-                         geoJson.length(), MAX_GEOJSON_SIZE);
-                throw new IllegalArgumentException("GeoJSON input exceeds maximum allowed size");
-            }
-            
-            // Use basic JSON parsing
-            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-            com.fasterxml.jackson.databind.JsonNode node = mapper.readTree(geoJson);
-            
-            String type = node.has("type") ? node.get("type").asText() : "";
-            com.fasterxml.jackson.databind.JsonNode coords = node.get("coordinates");
-            
-            if (coords == null) {
-                log.warn("[convertGeoJsonToWkt] No coordinates found in GeoJSON");
-                return geoJson;
-            }
-            
-            StringBuilder wkt = new StringBuilder();
-            switch (type.toUpperCase()) {
-                case "POINT":
-                    // Swap from GeoJSON [lon, lat] to WKT [lat, lon] for WFS 1.1.0 EPSG:4326
-                    wkt.append("POINT(")
-                       .append(coords.get(1).asDouble()).append(" ")
-                       .append(coords.get(0).asDouble()).append(")");
-                    break;
-                case "LINESTRING":
-                    wkt.append("LINESTRING(");
-                    appendCoordinates(wkt, coords);
-                    wkt.append(")");
-                    break;
-                case "POLYGON":
-                    wkt.append("POLYGON((");
-                    // Polygon has an extra level of nesting for rings
-                    if (coords.isArray() && coords.size() > 0) {
-                        appendCoordinates(wkt, coords.get(0));
-                    }
-                    wkt.append("))");
-                    break;
-                case "MULTIPOINT":
-                    wkt.append("MULTIPOINT(");
-                    appendCoordinates(wkt, coords);
-                    wkt.append(")");
-                    break;
-                case "MULTILINESTRING":
-                    wkt.append("MULTILINESTRING(");
-                    for (int i = 0; i < coords.size(); i++) {
-                        if (i > 0) wkt.append(", ");
-                        wkt.append("(");
-                        appendCoordinates(wkt, coords.get(i));
-                        wkt.append(")");
-                    }
-                    wkt.append(")");
-                    break;
-                case "MULTIPOLYGON":
-                    wkt.append("MULTIPOLYGON(");
-                    for (int i = 0; i < coords.size(); i++) {
-                        if (i > 0) wkt.append(", ");
-                        wkt.append("((");
-                        if (coords.get(i).isArray() && coords.get(i).size() > 0) {
-                            appendCoordinates(wkt, coords.get(i).get(0));
-                        }
-                        wkt.append("))");
-                    }
-                    wkt.append(")");
-                    break;
-                default:
-                    log.warn("[convertGeoJsonToWkt] Unknown geometry type: {}", type);
-                    return geoJson;
-            }
-            
-            log.debug("[convertGeoJsonToWkt] Converted {} to WKT: {}", type, wkt);
-            return wkt.toString();
-        } catch (Exception e) {
-            log.error("[convertGeoJsonToWkt] Error converting GeoJSON to WKT", e);
-            return geoJson;
-        }
-    }
-
-    /**
-     * Append coordinates to WKT string.
-     * GeoJSON uses [longitude, latitude] (X,Y) order, but WFS 1.1.0 with EPSG:4326
-     * expects [latitude, longitude] (Y,X) order in WKT for CQL filters.
-     * So we swap the coordinate order here.
-     */
-    private void appendCoordinates(StringBuilder sb, com.fasterxml.jackson.databind.JsonNode coords) {
-        for (int i = 0; i < coords.size(); i++) {
-            if (i > 0) sb.append(", ");
-            com.fasterxml.jackson.databind.JsonNode coord = coords.get(i);
-            // Swap from GeoJSON [lon, lat] to WKT [lat, lon] for WFS 1.1.0 EPSG:4326
-            double lon = coord.get(0).asDouble();
-            double lat = coord.get(1).asDouble();
-            sb.append(lat).append(" ").append(lon);
-        }
-    }
 
     @GetMapping(value = "/capabilities/parsed", produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "获取解析后的 GeoServer Capabilities (JSON)")
+    @PreAuthorize("@ss.hasPermission('webgis:geoserver:proxy')")
     public CommonResult<CapabilitiesResult> getParsedCapabilities(
             @RequestParam("datasourceId") Long datasourceId,
             @RequestParam(value = "service", required = false, defaultValue = "WMS") String service,
@@ -849,56 +911,28 @@ public class GeoserverProxyController {
     // ========== 私有辅助方法 ==========
 
     /**
-     * 从框架上下文中获取租户ID（框架的TenantContextWebFilter已从header中提取并设置）
-     * 如果未设置，则默认使用租户1
+     * 只使用认证过滤器建立的租户上下文。
+     *
+     * 请求参数和控制器内的请求头都属于客户端输入，不能覆盖认证上下文；WMS/图例
+     * 的匿名图片请求则使用短期票据在各自端点建立该上下文。
      */
     private Long extractAndValidateTenant(Map<String, String> allParams) {
-        // Framework's TenantContextWebFilter already extracts tenant-id from header and sets it
-        // But for WMS tile requests (like from Leaflet), tenant-id comes as URL parameter
         Long tenantId = TenantContextHolder.getTenantId();
-        
-        // Priority 1: Check URL parameters first (for WMS tile requests from Leaflet)
-        String tenantIdStr = allParams.get("tenant-id");
-        if (StringUtils.isBlank(tenantIdStr)) {
-            tenantIdStr = allParams.get("TENANT-ID");
-        }
-        if (StringUtils.isNotBlank(tenantIdStr)) {
-            try {
-                Long paramTenantId = Long.valueOf(tenantIdStr);
-                // URL parameter takes priority, update context
-                tenantId = paramTenantId;
-                TenantContextHolder.setTenantId(tenantId);
-                log.debug("[extractAndValidateTenant] Using tenant from URL param: {}", tenantId);
-                return tenantId;
-            } catch (NumberFormatException e) {
-                log.warn("[extractAndValidateTenant] Invalid tenant-id format in URL param: {}", tenantIdStr);
-            }
-        }
-        
-        // Priority 2: Use existing context from header (set by TenantContextWebFilter)
         if (tenantId != null && tenantId != 0L) {
             log.debug("[extractAndValidateTenant] Using tenant from context: {}", tenantId);
             return tenantId;
         }
-        
-        // Priority 3: Fallback to request header directly
-        tenantIdStr = request.getHeader("tenant-id");
-        if (StringUtils.isNotBlank(tenantIdStr)) {
-            try {
-                tenantId = Long.valueOf(tenantIdStr);
-                TenantContextHolder.setTenantId(tenantId);
-                log.debug("[extractAndValidateTenant] Using tenant from header: {}", tenantId);
-                return tenantId;
-            } catch (NumberFormatException e) {
-                log.warn("[extractAndValidateTenant] Invalid tenant-id format in header: {}", tenantIdStr);
-            }
+
+        log.warn("[extractAndValidateTenant] Unable to determine tenant from request; rejecting");
+        throw new org.springframework.security.access.AccessDeniedException("租户信息缺失，拒绝访问");
+    }
+
+    private GeoServerTileTicketService.TileTicket requireTileTicket(Map<String, String> allParams) {
+        String ticket = allParams.get("ticket");
+        if (StringUtils.isBlank(ticket)) {
+            ticket = allParams.get("TICKET");
         }
-        
-        // Default to tenant 1
-        tenantId = 1L;
-        TenantContextHolder.setTenantId(tenantId);
-        log.debug("[extractAndValidateTenant] Using default tenant: 1");
-        return tenantId;
+        return tileTicketService.require(ticket);
     }
 
     /**
@@ -935,14 +969,20 @@ public class GeoserverProxyController {
      * 验证图层访问权限
      */
     private LayerRespVO validateLayerAccess(String layerName, Long tenantId) {
-        // 尝试通过layerName查找图层（支持 workspace:layerName 格式）
+        // 解析 workspace:layerName 格式，使用组合键精确查找避免同名图层冲突
+        String workspace = null;
         String actualLayerName = layerName;
         if (layerName.contains(":")) {
-            actualLayerName = layerName.substring(layerName.indexOf(":") + 1);
+            int idx = layerName.indexOf(":");
+            workspace = layerName.substring(0, idx);
+            actualLayerName = layerName.substring(idx + 1);
         }
-        
-        // 查询图层
-        LayerRespVO layer = layerService.getLayerByName(actualLayerName);
+
+        // 优先用组合键查找，降级到 name 字段
+        LayerRespVO layer = layerService.getLayerByWorkspaceAndLayerName(workspace, actualLayerName);
+        if (layer == null) {
+            layer = layerService.getLayerByName(actualLayerName);
+        }
         if (layer == null) {
             log.warn("[validateLayerAccess] Layer not found: {}", layerName);
             auditLogger.logLayerAccessDenied(layerName, "Layer not found", request);
@@ -978,5 +1018,37 @@ public class GeoserverProxyController {
         }
         
         return datasource;
+    }
+
+    private boolean isCacheableWmsTile(Map<String, String> params) {
+        String requestType = StringUtils.defaultIfBlank(params.get("REQUEST"), params.get("request"));
+        return "GetMap".equalsIgnoreCase(requestType);
+    }
+
+    private ResponseEntity<byte[]> cachedTileResponse(byte[] body, Map<String, String> params) {
+        MediaType mediaType = resolveImageMediaType(StringUtils.defaultIfBlank(params.get("FORMAT"), params.get("format")));
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .cacheControl(CacheControl.noStore())
+                .header("X-WebGIS-Cache", "HIT")
+                .body(body);
+    }
+
+    private ResponseEntity<byte[]> withCacheHeaders(ResponseEntity<byte[]> response, String cacheStatus) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.putAll(response.getHeaders());
+        headers.setCacheControl(CacheControl.noStore().getHeaderValue());
+        headers.set("X-WebGIS-Cache", cacheStatus);
+        return ResponseEntity.status(response.getStatusCode()).headers(headers).body(response.getBody());
+    }
+
+    private MediaType resolveImageMediaType(String format) {
+        if ("image/jpeg".equalsIgnoreCase(format) || "image/jpg".equalsIgnoreCase(format)) {
+            return MediaType.IMAGE_JPEG;
+        }
+        if ("image/gif".equalsIgnoreCase(format)) {
+            return MediaType.IMAGE_GIF;
+        }
+        return MediaType.IMAGE_PNG;
     }
 }
