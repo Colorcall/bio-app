@@ -18,12 +18,20 @@
           <text class="footer-note">空白项目表示后台尚未填写，详情按当前账号可查看的数据展示。</text>
         </template>
       </scroll-view>
+      <view v-if="record && !loading" class="edit-bar">
+        <view class="edit-hint">
+          <text>补充资料或图片</text>
+          <text>管理端审核通过后更新</text>
+        </view>
+        <button @click="openEdit"><uni-icons type="compose" size="17" color="#ffffff" />编辑资料</button>
+      </view>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { speciesRoute } from '@/utils/species-proposal';
 import { speciesApi } from '@/api/bio/species';
 import { formatFieldDate } from '@/utils/field-date';
 import { levelLabel, mediaUrls, speciesPhotos, type SpeciesKind } from '@/utils/species-detail';
@@ -60,6 +68,9 @@ const recordFields = computed(() => [
   { label: '最近更新', value: formatFieldDate(record.value?.updateTime) },
   { label: '是否显示', value: record.value?.displayed === true ? '是' : record.value?.displayed === false ? '否' : '' }
 ]);
+function openEdit() {
+  uni.navigateTo({ url: speciesRoute(props.kind, props.id), success: () => emit('close') });
+}
 function preview(url: string) { uni.previewImage({ urls: [...new Set(photos.value.map(photo => photo.url))], current: url }); }
 async function loadTaxonomy() {
   if (taxonomyLoading.value || !record.value?.genusId) return;
@@ -95,5 +106,11 @@ onBeforeUnmount(() => { closed = true; generation++; });
 .sheet-scroll { flex:1; height:0; min-height:0; }.identity-card { padding:22px 20px 14px; }.latin-name { font-size:16px; font-style:italic; overflow-wrap:anywhere; }.badges { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }.badges text { background:#e2efdf; color:#38683d; border-radius:8px; padding:5px 9px; font-size:12px; }.badges .endangered { background:#f7ebdb; color:#94622f; }.source-note { display:block; margin-top:12px; color:#8b9887; font-size:12px; }
 .section { background:white; border:1px solid #e8eee4; border-radius:16px; padding:18px; margin:0 14px 14px; }.section-title { display:block; font-size:16px; font-weight:700; margin-bottom:16px; }.info-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 16px; font-size:14px; }.info-cell { overflow-wrap:anywhere; }.field-label { display:block; color:#81917d; font-size:12px; margin-bottom:6px; }.classification-entry { display:block; font-size:13px; color:#597351; margin-top:16px; overflow-wrap:anywhere; }.paragraph { display:block; font-size:14px; line-height:1.9; white-space:pre-wrap; overflow-wrap:anywhere; }.not-filled { color:#9aa693; font-size:13px; }.section-heading { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; }.section-heading>text:last-child { font-size:12px; color:#8a9782; }
 .photo-gallery { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }.photo-card { min-width:0; background:#f1f5ef; border-radius:12px; overflow:hidden; }.photo-card image { display:block; width:100%; height:155px; }.photo-card>text { display:block; font-size:12px; padding:10px; }.photo-error { height:155px; display:flex; align-items:center; justify-content:center; font-size:12px; color:#8c9786; }.video-card { margin-top:16px; font-size:13px; }.video-card>text { display:block; margin-bottom:8px; }.video-card video { width:100%; height:210px; background:#17251c; }.maintenance-row { display:flex; justify-content:space-between; gap:14px; font-size:13px; padding:8px 0; overflow-wrap:anywhere; }.detail-state { padding:60px 24px; text-align:center; color:#84937e; font-size:14px; }.detail-state>text { display:block; margin-bottom:16px; }.error { color:#b36345; font-size:12px; }.taxonomy-retry { display:block; margin-top:12px; }.footer-note { display:block; text-align:center; padding:8px 24px 28px; color:#909d89; font-size:12px; }
+.edit-bar { display:flex; gap:12px; padding:12px 18px calc(12px + env(safe-area-inset-bottom)); border-top:1px solid #e2ebdf; align-items:center; background:white; flex-shrink:0; }
+.edit-hint { flex:1; min-width:0; color:#35513e; font-size:14px; line-height:1.6; font-weight:600; }
+.edit-hint text { display:block; }
+.edit-hint text + text { font-size:12px; color:#718170; font-weight:400; }
+.edit-bar button { display:flex; align-items:center; justify-content:center; gap:5px; margin:0; border-radius:11px; height:44px; padding:0 16px; background:#296441; color:#fff; font-size:15px; font-weight:600; }
+.edit-bar button::after { border:0; }
 @media(max-width:360px) { .species-detail-mask { padding-left:0; padding-right:0; }.section { margin-left:10px; margin-right:10px; padding:15px; }.photo-card image,.photo-error { height:135px; }.sheet-heading { padding:15px; } }
 </style>

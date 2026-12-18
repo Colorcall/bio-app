@@ -132,7 +132,7 @@ async function open(item: DraftInfo) {
       if (owner() === item.scope) opened.value = opened.value?.id === item.id ? null : row || null;
       return;
     }
-    if (!/^\/pages\/(animal\/record|plant\/(site|quadrat|record)|environment\/record)(\?|$)/.test(item.path))
+    if (!/^\/pages\/(species\/edit|animal\/record|plant\/(site|quadrat|record)|environment\/record)(\?|$)/.test(item.path))
       throw Error('无法打开该草稿');
     uni.navigateTo({
       url:

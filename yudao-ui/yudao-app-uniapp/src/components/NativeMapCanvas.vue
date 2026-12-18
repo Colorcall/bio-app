@@ -50,12 +50,22 @@ export default {
       if (!state) {
         state = { latest: scene, instance: null };
         views.set(host, state);
+        // An embedded map can be removed while the index webview stays open.
+        // Release the Leaflet window listeners when the tab is unmounted as well as on page exit.
+        let removal;
         const dispose = () => {
+          removal?.disconnect();
           views.delete(host);
           if (state.instance) state.instance.dispose();
           window.removeEventListener('pagehide', dispose);
         };
         window.addEventListener('pagehide', dispose);
+        if (typeof MutationObserver !== 'undefined') {
+          removal = new MutationObserver(() => {
+            if (!document.documentElement.contains(host)) dispose();
+          });
+          removal.observe(document.documentElement, { childList: true, subtree: true });
+        }
         loadAssets().then(() => {
           if (!views.has(host)) return;
           const instance = createMapView(window.L, host, notify);

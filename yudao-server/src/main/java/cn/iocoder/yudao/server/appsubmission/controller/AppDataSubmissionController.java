@@ -58,6 +58,14 @@ public class AppDataSubmissionController {
         return success(service.get(id));
     }
 
+    @PutMapping("/edit")
+    @Operation(summary = "保存待审核采集记录的修改，不执行审核")
+    @PreAuthorize("@ss.hasPermission('app:submission:review')")
+    public CommonResult<Boolean> edit(@Valid @RequestBody AppDataSubmissionEditReqVO reqVO) {
+        service.edit(reqVO, getLoginUserId());
+        return success(true);
+    }
+
     @PutMapping("/review")
     @Operation(summary = "审核通过或驳回 App 数据")
     @PreAuthorize("@ss.hasPermission('app:submission:review')")

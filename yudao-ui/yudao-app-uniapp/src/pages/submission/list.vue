@@ -27,22 +27,33 @@
             <text class="comment-label">审核意见</text>
             <text>{{ item.reviewComment }}</text>
           </view>
+          <button v-if="item.status === 1 && item.bizId && item.moduleType.startsWith('SPECIES_')"
+            class="open-species" @click="showSpecies(item)">查看正式档案 ›</button>
           <text v-if="item.status === 1 && item.bizId" class="biz-id">正式数据编号：{{ item.bizId }}</text>
         </view>
       </view>
       <view v-if="list.length" class="more">{{ finished ? '已加载全部记录' : (loadingMore ? '加载中...' : '上拉加载更多') }}</view>
     </scroll-view>
+    <SpeciesDetailSheet v-if="species" :id="species.id" :kind="species.kind" @close="species = null" />
   </view>
 </template>
 
 <script lang="ts">
 import { defineComponent, ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
+import SpeciesDetailSheet from '@/components/SpeciesDetailSheet.vue';
+import type { SpeciesKind } from '@/utils/species-detail';
 import { appSubmissionApi, type MySubmission, type SubmissionModuleType } from '@/api/app/submission';
 
 export default defineComponent({
   name: 'MySubmissionList',
+  components: { SpeciesDetailSheet },
   setup() {
+    const species = ref<{ id: number; kind: SpeciesKind } | null>(null);
+    function showSpecies(item: MySubmission) {
+      if (!item.bizId || item.status !== 1 || !item.moduleType.startsWith('SPECIES_')) return;
+      species.value = { id: item.bizId, kind: item.moduleType.startsWith('SPECIES_ANIMAL_') ? 'animal' : 'plant' };
+    }
     const status = ref<number | undefined>(undefined);
     const statuses = [
       { label: '全部', value: undefined },
@@ -102,6 +113,8 @@ export default defineComponent({
     };
     const moduleText = (value: SubmissionModuleType) => {
       const labels: Record<SubmissionModuleType, string> = {
+        SPECIES_ANIMAL_CREATE: '动物名录新增', SPECIES_ANIMAL_UPDATE: '动物名录修改',
+        SPECIES_PLANT_CREATE: '植物名录新增', SPECIES_PLANT_UPDATE: '植物名录修改',
         PLANT_SITE: '植物样地', PLANT_QUADRAT: '植物样方', PLANT_MONITOR: '植物监测',
         ANIMAL_BIRD: '鸟类调查', ANIMAL_MAMMAL: '兽类调查',
         ANIMAL_FISH: '鱼类调查', ANIMAL_AMPHIBIAN: '两栖类调查', ANIMAL_REPTILE: '爬行类调查',
@@ -113,7 +126,7 @@ export default defineComponent({
     };
     onLoad(options => { if (options?.status !== undefined && [0, 1, 2].includes(Number(options.status))) status.value = Number(options.status); });
     onShow(() => load(true));
-    return { status, statuses, list, loading, loadingMore, finished, loadError, load, switchStatus, loadMore, statusText, displayTime, moduleText };
+    return { species, showSpecies, status, statuses, list, loading, loadingMore, finished, loadError, load, switchStatus, loadMore, statusText, displayTime, moduleText };
   }
 });
 </script>
@@ -137,6 +150,8 @@ export default defineComponent({
 .meta { display: flex; justify-content: space-between; margin-top: 18rpx; padding-top: 16rpx; border-top: 1rpx solid #edf1ef; color: #98a39e; font-size: 19rpx; }
 .comment { display: flex; flex-direction: column; gap: 7rpx; margin-top: 16rpx; padding: 16rpx; border-radius: 12rpx; background: #fff7f7; color: #7a4d4d; font-size: 22rpx; }
 .comment-label { color: #c62828; font-weight: 700; }
+.open-species { display: block; margin: 10px 0 0; padding: 8px 10px; color: #265c38; font-size: 14px; line-height: 1.6; background: #eff6ed; }
+.open-species::after { border: 0; }
 .biz-id { display: block; margin-top: 14rpx; color: #2e7d32; font-size: 21rpx; }
 .empty { height: 65vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16rpx; color: #8e9b95; font-size: 25rpx; }
 .empty-icon { font-size: 68rpx; }

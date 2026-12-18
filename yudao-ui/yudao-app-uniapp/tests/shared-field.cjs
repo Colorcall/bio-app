@@ -116,7 +116,8 @@ const stubs = {
   },
   '@/api/infra/file': {
     fileApi: {
-      async uploadFile(file) {
+      async uploadFile(file, kind) {
+        if (kind) assert.equal(kind, offline.expectedKind);
         assert(files.has(file), 'missing media ' + file);
         uploads.push(file);
         if (offline.error === 'photo') throw Error('photo rejected');
@@ -905,12 +906,71 @@ async function referenceTests() {
   console.log('PASS complete vs partial references, interrupted pages, wrong site, quota, tenant switch and offline fallback.');
 }
 
+async function speciesProposals() {
+  const { emptyForm, speciesRequest } = load('@/utils/species-proposal');
+  const source = {
+    speciesId: 101, baseVersion: 'v1', genusId: 5, taxonomy: '啄木鸟科 › 啄木鸟属',
+    chineseName: '白背啄木鸟', speciesNameLatin: 'Dendrocopos leucotos', protectionLevel: 0,
+    appearanceImageUrl: '/original.jpg', displayed: true, creator: 991
+  };
+  const edit = emptyForm(source);
+  assert.throws(() => speciesRequest('animal', edit, source), /修改资料或添加图片/);
+  edit.addedPhotos = [{ part: 'leafImageUrl', imageUrl: photo() }];
+  assert.throws(() => speciesRequest('animal', edit, source), /部位/);
+  edit.addedPhotos[0].part = 'appearanceImageUrl';
+  const request = speciesRequest('animal', edit, source);
+  assert.equal(request.payload.protectionLevel, '0');
+  assert.equal(request.payload.baseVersion, 'v1');
+  assert.equal(request.payload.speciesId, source.speciesId);
+  for (const field of ['creator', 'displayed', 'appearanceImageUrl', 'original'])
+    assert(!Object.hasOwn(request.payload, field), field);
+  edit.addedPhotos.push({ ...edit.addedPhotos[0] });
+  assert.throws(() => speciesRequest('animal', edit, source), /重复图片/);
+  edit.addedPhotos = Array.from({ length: 5 }, () => ({ part: 'appearanceImageUrl', imageUrl: photo() }));
+  assert.throws(() => speciesRequest('animal', edit, source), /同一部位/);
+  const plant = emptyForm();
+  Object.assign(plant.values, { chineseName: ' 芦苇 ', speciesNameLatin: 'Phragmites australis' });
+  assert.throws(() => speciesRequest('plant', plant), /所属分类/);
+  plant.suggestedGenus = ' 芦苇属 ';
+  plant.addedPhotos = [{ part: 'leafImageUrl', imageUrl: photo() }];
+  const create = speciesRequest('plant', plant);
+  assert.equal(create.payload.chineseName, '芦苇');
+  assert.equal(create.payload.suggestedGenus, '芦苇属');
+  assert(!Object.hasOwn(create.payload, 'speciesId'));
+  assert(!Object.hasOwn(create.payload, 'genusId'));
+  plant.genus = { id: 7, name: '芦苇属', path: '禾本科 › 芦苇属' };
+  assert(!Object.hasOwn(speciesRequest('plant', plant).payload, 'suggestedGenus'));
+  console.log('PASS catalog photo-only edits, allowed fields, photo limits and provisional genus.');
+
+  login(716, 41);
+  offline.error = '';
+  for (const [input, expected] of [[request, 'SPECIES_ANIMAL_UPDATE'], [create, 'SPECIES_PLANT_CREATE']]) {
+    offline.expectedKind = input.module;
+    offline.up = false;
+    const before = posts.length;
+    const record = await q.addOfflineRecord(input);
+    assert.equal(record.attachmentsTotal, 1);
+    assert.equal(posts.length, before);
+    offline.up = true;
+    const uploadCount = uploads.length;
+    assert.equal((await q.syncOfflineRecords([record.localId])).success, 1);
+    assert.equal(uploads.length, uploadCount + 1);
+    assert.equal(posts.length, before + 1);
+    assert.equal(posts.at(-1).moduleType, expected);
+    assert.equal(posts.at(-1).payload.addedPhotos[0].part, input.payload.addedPhotos[0].part);
+    assert.match(posts.at(-1).payload.addedPhotos[0].imageUrl, /^https:/);
+    assert(!(await q.getOfflineRecords()).some((row) => row.localId === record.localId));
+  }
+  console.log('PASS catalog offline queues upload only new pictures and sync one review per request.');
+}
+
 (async () => {
   await catalogRoundtrip();
   await migrateDrafts();
   await failures();
   await referenceTests();
   await audioTests();
+  await speciesProposals();
   sqlite?.close();
 })().catch((err) => {
   console.error(err);

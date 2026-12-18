@@ -1,5 +1,5 @@
 <template>
-  <view class="app-shell">
+  <view class="app-shell" :class="{ 'map-active': currentTab === 'map' }">
     
     <!-- ========================================== -->
     <!-- 页面一：【监测调查】 (tab === 'survey') -->
@@ -39,7 +39,7 @@
             <view class="row-left"><uni-icons class="row-icon" type="cloud-upload-filled" size="20" color="#2e7d32" /><text class="row-text">我的数据提交</text></view>
             <uni-icons class="row-arrow" type="right" size="16" color="#cbd5e1" />
           </view>
-          <view class="menu-row" hover-class="btn-hover" @click="openGisMap">
+          <view class="menu-row" hover-class="btn-hover" @click="switchTab('map')">
             <view class="row-left"><uni-icons class="row-icon" type="map-filled" size="20" color="#2e7d32" /><text class="row-text">GIS 地图</text></view>
             <uni-icons class="row-arrow" type="right" size="16" color="#cbd5e1" />
           </view>
@@ -69,29 +69,11 @@
     <!-- 页面：【物种】 (tab === 'species') 动植物名录 -->
     <!-- ========================================== -->
     <view class="page-body" v-else-if="currentTab === 'species'">
-      <SpeciesLibrary />
+      <SpeciesLibrary ref="speciesLibrary" />
     </view>
 
-    <!-- ========================================== -->
-    <!-- 页面：【地图】 (tab === 'map') 占位 -->
-    <!-- ========================================== -->
-    <view class="page-body" v-else-if="currentTab === 'map'">
-      <view class="placeholder-page">
-        <uni-icons type="map-filled" size="64" color="#2e7d32" />
-        <text class="placeholder-title">野外 GIS 地图</text>
-        <text class="placeholder-hint">查看当前位置和空间图层，探索野外调查区域</text>
-        <view class="map-shortcuts">
-          <view @click="openGisMap('locate')"><uni-icons type="location" size="26" color="#2e7d32" /><text>用户定位</text></view>
-          <view @click="openGisMap('layers')"><uni-icons type="list" size="26" color="#2e7d32" /><text>图层管理</text></view>
-          <!-- #ifdef H5 -->
-          <view @click="openGisMap('import')"><uni-icons type="upload" size="26" color="#2e7d32" /><text>导入 SHP/KML</text></view>
-          <!-- #endif -->
-        </view>
-        <view class="enter-btn" @click="openGisMap()">进入地图</view>
-        <!-- #ifdef H5 -->
-        <text class="placeholder-hint">支持 SHP.zip 和 KML，导入后独立显示点、线、面。</text>
-        <!-- #endif -->
-      </view>
+    <view v-else-if="currentTab === 'map'" class="map-page">
+      <FieldMap ref="tabMap" embedded />
     </view>
 
     <!-- ========================================== -->
@@ -139,20 +121,23 @@
 
 <script lang="ts">
 import { defineComponent, ref, computed, onMounted, onBeforeUnmount } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { onBackPress, onShow } from '@dcloudio/uni-app';
 import { useAuthStore } from '@/store/auth';
 import { useNetworkStatus } from '@/utils/reconnect';
 import { getOfflineRecords, type OfflineRecord } from '@/utils/offline';
+import FieldMap from '@/components/FieldMap.vue';
 import SpeciesLibrary from '@/components/SpeciesLibrary.vue';
 import FieldOverview from '@/components/FieldOverview.vue';
 import FieldSurveyHub from '@/components/FieldSurveyHub.vue';
 
 export default defineComponent({
   name: 'Index',
-  components: { SpeciesLibrary, FieldOverview, FieldSurveyHub },
+  components: { SpeciesLibrary, FieldOverview, FieldSurveyHub, FieldMap },
   setup() {
     const authStore = useAuthStore();
     // 底部 5 Tab：首页 / 物种 / 调查 / 地图 / 我的
+    const speciesLibrary = ref<{ refreshCatalog: () => void } | null>(null);
+    const tabMap = ref<{ dismissPanel: () => boolean } | null>(null);
     const currentTab = ref<'home' | 'species' | 'survey' | 'map' | 'my'>('home');
     const isOnline = useNetworkStatus();
     const offlineCount = ref(0); // 本地待同步离线数据条数（真实来自离线存储）
@@ -209,12 +194,22 @@ export default defineComponent({
     // 每次回到首页都刷新离线计数（采集页暂存后返回即可看到最新数量）
     onShow(() => {
       refreshOffline();
+      if (currentTab.value === 'species' && isOnline.value) speciesLibrary.value?.refreshCatalog();
     });
 
     const switchTab = (tab: 'home' | 'species' | 'survey' | 'map' | 'my') => {
+      if (tab === 'map' || currentTab.value === 'map') {
+        uni.setNavigationBarTitle({ title: tab === 'map' ? '野外调查地图' : '监测调查' });
+      }
       currentTab.value = tab;
       if (tab === 'home') refreshOffline();
     };
+
+    onBackPress(event => {
+      if (event.from === 'navigateBack' || currentTab.value !== 'map') return false;
+      if (!tabMap.value?.dismissPanel()) switchTab('home');
+      return true;
+    });
 
     // 跳转到样地管理页（无type参数，样地是公共的）
     const navigateToSite = () => {
@@ -233,12 +228,6 @@ export default defineComponent({
     const navigateToAnimal = (animalClass: string) => {
       uni.navigateTo({
         url: `/pages/animal/record-list?animalClass=${animalClass}`
-      });
-    };
-
-    const openGisMap = (action?: string | MouseEvent) => {
-      uni.navigateTo({
-        url: '/pages/webgis/map' + (typeof action === 'string' ? `?action=${encodeURIComponent(action)}` : '')
       });
     };
 
@@ -276,7 +265,7 @@ export default defineComponent({
     };
 
     return {
-      currentTab,
+      currentTab, speciesLibrary, tabMap,
       overviewVersion,
       userInfo,
       selectedTenantName,
@@ -291,7 +280,6 @@ export default defineComponent({
       navigateToRecordList,
       navigateToAnimal,
       navigateToEnvironment,
-      openGisMap,
       openMySubmissions,
       openOfflineRecords,
       handleSync,
@@ -735,12 +723,22 @@ export default defineComponent({
 .sync-btn2.disabled { background: #eceff1; color: #9e9e9e; box-shadow: none; }
 .sync-btn2-text { font-size: 30rpx; font-weight: 700; }
 
-.map-shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 16rpx; margin: 32rpx 0; width: 100%; }
-.map-shortcuts>view { display: flex; flex: 1; min-width: 140rpx; flex-direction: column; align-items: center; gap: 12rpx; padding: 24rpx 10rpx; background: #f0f7f1; border: 1px solid #e0ebe2; border-radius: 18rpx; font-size: 23rpx; color: #315641; }
-/* 占位页（物种 / 地图） */
-.placeholder-page { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 70vh; padding: 0 60rpx; }
-.placeholder-title { font-size: 32rpx; font-weight: 800; color: #2c3e50; margin-top: 28rpx; }
-.placeholder-hint { font-size: 24rpx; color: #95a5a6; margin-top: 14rpx; text-align: center; }
+/* Keep the map in the available viewport, including when the safe area or orientation changes. */
+.map-active {
+  height: calc(100vh - var(--window-top, 0px));
+  height: calc(100dvh - var(--window-top, 0px));
+}
+.map-page { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.map-active .glass-tabbar {
+  position: relative;
+  flex: none;
+  box-sizing: content-box;
+  bottom: auto;
+  height: 58px;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.map-active .tab-text { font-size: 13px; }
+.map-active .tab-item { gap: 3px; }
 
 .page-title-header {
   margin-bottom: 40rpx;

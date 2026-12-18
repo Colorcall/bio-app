@@ -3,7 +3,7 @@
     <div class="page-heading">
       <div>
         <h2>App 数据审核</h2>
-        <p>审核移动端提交的植物、动物和环境监测数据</p>
+        <p>审核移动端提交的动植物名录变更及各类监测数据</p>
       </div>
       <el-tag type="warning" effect="dark" size="large">待审核 {{ pendingCount }} 条</el-tag>
     </div>
@@ -112,6 +112,33 @@
       </header>
 
       <main class="detail-content">
+        <div v-if="detail.status === 0 && detail.editFields?.length" class="correction-bar">
+          <span>{{ isSpecies(detail.moduleType) ? '可先校对物种资料，保存后再单独审核。' : '可先修正调查信息和观测明细，保存后再审核。' }}</span>
+          <el-button type="primary" @click="editVisible = true">
+            <Icon icon="ep:edit" class="mr-5px" />编辑数据
+          </el-button>
+        </div>
+        <section v-if="detail.editHistory?.length" class="detail-section">
+          <div class="section-heading">
+            <span class="section-icon"><Icon icon="ep:clock" /></span>
+            <div><h3>修改记录</h3><p>共 {{ detail.editHistory.length }} 次，最新修改排在前面</p></div>
+          </div>
+          <el-collapse>
+            <el-collapse-item v-for="(entry, n) in detail.editHistory" :key="n" :name="n">
+              <template #title>
+                <span>{{ formatTime(entry.createdAt) }} · {{ entry.editorName }} · 修改 {{ entry.changes.length }} 项</span>
+              </template>
+              <p v-if="entry.reason" class="mb-10px">修改说明：{{ entry.reason }}</p>
+              <el-table :data="entry.changes" size="small">
+                <el-table-column label="字段" min-width="140"><template #default="{ row }">{{ editFieldLabel(row.path) }}</template></el-table-column>
+                <el-table-column label="修改前" min-width="140"><template #default="{ row }">{{ formatValue(row.path, row.before) }}</template></el-table-column>
+                <el-table-column label="修改后" min-width="140"><template #default="{ row }">{{ formatValue(row.path, row.after) }}</template></el-table-column>
+              </el-table>
+            </el-collapse-item>
+          </el-collapse>
+        </section>
+        <SpeciesReview v-if="isSpecies(detail.moduleType)" :key="detail.id" :record="detail" />
+        <template v-else>
         <section v-if="payloadFields.length" class="detail-section">
           <div class="section-heading">
             <span class="section-icon"><Icon icon="ep:document" /></span>
@@ -247,6 +274,7 @@
             </div>
           </div>
         </section>
+        </template>
 
         <section v-if="detail.status !== 0 && (detail.reviewerName || detail.reviewComment)" class="detail-section">
           <div class="section-heading">
@@ -268,7 +296,7 @@
             <template #title>
               <div class="raw-data-title">
                 <Icon icon="ep:coin" />
-                <span>原始提交数据</span>
+                <span>当前提交数据</span>
                 <small>仅供技术核对</small>
               </div>
             </template>
@@ -293,6 +321,7 @@
         <div class="footer-actions">
           <el-button @click="detailVisible = false">关闭</el-button>
           <template v-if="detail.status === 0">
+            <el-button v-if="detail.editFields?.length" type="primary" @click="editVisible = true">编辑数据</el-button>
             <el-button type="danger" plain @click="openReview(detail, false)">
               <Icon icon="ep:close-bold" class="mr-5px" />驳回修改
             </el-button>
@@ -304,6 +333,9 @@
       </div>
     </template>
   </el-drawer>
+
+  <SubmissionEditor v-if="editVisible && detail" :record="detail" :field-label="fieldLabel"
+    :section-labels="collectionTitleMap" @cancel="editVisible = false" @saved="afterEdit" />
 
   <el-dialog
     v-model="attachmentDialogVisible"
@@ -339,9 +371,11 @@
     </template>
   </el-dialog>
 
-  <el-dialog v-model="reviewVisible" :title="reviewApproved ? '审核通过' : '驳回数据'" :width="reviewCheck?.conflictId ? 'min(850px,94vw)' : '520px'">
+  <el-dialog v-model="reviewVisible" align-center :title="reviewApproved ? '审核前核对' : '驳回数据'" :width="reviewCheck?.conflictId || isSpecies(reviewCandidate?.moduleType) ? 'min(820px,94vw)' : 'min(520px,94vw)'">
     <div v-if="reviewApproved" v-loading="reviewChecking">
       <el-alert v-if="reviewError" :title="reviewError" type="error" :closable="false" show-icon class="mb-16px" />
+      <SpeciesReview v-if="reviewCandidate && isSpecies(reviewCandidate.moduleType)"
+        :key="reviewCandidate.id" :record="reviewCandidate" compact />
       <template v-if="reviewCheck?.conflictId">
         <el-alert :title="reviewCheck.message" type="warning" :closable="false" show-icon class="mb-16px" />
         <el-table :data="reviewCheck.fields" size="small" max-height="300" class="review-comparison">
@@ -352,9 +386,16 @@
         <p class="review-help">如果是同一次调查的补充数据，请核对后驳回本次重复提交，在正式记录中维护。只有编号、日期等原填写有误时才修正，请勿为了通过审核随意改号。</p>
         <el-button v-if="reviewCandidate?.moduleType === 'ANIMAL_MAMMAL'" @click="openIdentityCorrection">修正填错的调查信息</el-button>
       </template>
-      <el-button v-if="reviewError && !reviewChecking" @click="loadReviewCheck">重新核对</el-button>
+      <template v-if="reviewCheck && !reviewCheck.canApprove && !reviewCheck.conflictId">
+        <el-alert :title="reviewCheck.message || '采集信息需要核对'" type="warning" :closable="false" show-icon />
+        <p class="review-help">这条记录仍在待审核列表中。问题解决后可重新核对。需要采集员补充信息时，请取消本次操作，再选择驳回并写明原因。</p>
+      </template>
+      <el-button
+        v-if="!reviewChecking && (reviewError || (reviewCheck && !reviewCheck.canApprove && !reviewCheck.conflictId))"
+        @click="loadReviewCheck"
+      >重新核对</el-button>
     </div>
-    <el-alert v-if="reviewApproved" title="通过后，数据将自动写入对应的正式业务表。" type="success" :closable="false" show-icon />
+    <el-alert v-if="reviewApproved && reviewCheck?.canApprove && !reviewError && !reviewChecking" :title="isSpecies(reviewCandidate?.moduleType) ? '确认通过后，申请内容将写入正式物种名录。' : '通过后，数据将自动写入对应的正式业务表。'" type="success" :closable="false" show-icon />
     <el-form class="mt-20px" label-width="82px">
       <el-form-item :label="reviewApproved ? '审核意见' : '驳回原因'" :required="!reviewApproved">
         <el-input v-model="reviewComment" type="textarea" :rows="4" maxlength="500" show-word-limit :placeholder="reviewApproved ? '可填写审核说明' : '请填写需要修改的内容'" />
@@ -381,6 +422,9 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { formatDate } from '@/utils/formatTime'
 import { UploadImg } from '@/components/UploadFile'
+import SpeciesReview from './SpeciesReview.vue'
+import { isSpecies, speciesLabels, speciesModules, speciesValue } from './species'
+import SubmissionEditor from './SubmissionEditor.vue'
 import * as SubmissionApi from '@/api/app/submission'
 import type { AppSubmissionVO } from '@/api/app/submission'
 
@@ -394,6 +438,8 @@ const queryFormRef = ref()
 const queryParams = reactive({ pageNo: 1, pageSize: 10, moduleType: undefined as string | undefined, status: undefined as number | undefined, bizTitle: '', submitterName: '' })
 const detailVisible = ref(false)
 const detail = ref<AppSubmissionVO | null>(null)
+const editVisible = ref(false)
+const reviewVersion = ref<string>()
 const reviewVisible = ref(false)
 const reviewApproved = ref(true)
 const reviewComment = ref('')
@@ -416,6 +462,7 @@ const replacementTarget = ref<AttachmentItem | null>(null)
 const replacementUrl = ref('')
 
 const moduleOptions = [
+  ...speciesModules,
   { value: 'PLANT_SITE', label: '植物样地' },
   { value: 'PLANT_QUADRAT', label: '植物样方' },
   { value: 'PLANT_MONITOR', label: '植物监测' },
@@ -449,6 +496,7 @@ interface AttachmentItem {
 }
 
 const fieldLabelMap: Record<string, string> = {
+  bizTitle: '数据标题', bizSummary: '摘要', plantNameLat: '植物拉丁名',
   fieldLocationProof: '定位来源与核对（采集端记录）',
   id: '数据 ID',
   reportId: '观测报告 ID',
@@ -680,14 +728,24 @@ const isRecord = (value: unknown): value is Record<string, any> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
 
 const fieldLabel = (key: string) => {
+  if (isSpecies(detail.value?.moduleType) && key === 'genusId') return '所属分类'
+  if (isSpecies(detail.value?.moduleType) && speciesLabels[key]) return speciesLabels[key]
   if (detail.value?.moduleType === 'ANIMAL_NEST_RECORD' && key === 'eggCount') return '产卵数'
   if (detail.value?.moduleType === 'ANIMAL_EPIDEMIC_RECORD' && key === 'stationId') return '监测站 ID'
   return fieldLabelMap[key] || key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replaceAll('_', ' ')
 }
 
+const editFieldLabel = (path: string) => {
+  const row = /^(\w+)\[(\d+)\]\.(\w+)$/.exec(path)
+  return row
+    ? (collectionTitleMap[row[1]] || row[1]) + ' ' + (Number(row[2]) + 1) + ' · ' + fieldLabel(row[3])
+    : fieldLabel(path)
+}
+
 const isEmptyValue = (value: unknown) => value === undefined || value === null || value === ''
 
 const formatValue = (key: string, value: unknown): string => {
+  if (detail.value && isSpecies(detail.value.moduleType)) return speciesValue(detail.value.moduleType, key, value)
   if (isEmptyValue(value)) return '未填写'
   if (typeof value === 'boolean') return value ? '是' : '否'
   if (key === 'type' && detail.value?.moduleType === 'PLANT_MONITOR') {
@@ -789,6 +847,8 @@ const recordSubtitle = (row: unknown) => {
 }
 
 const moduleEmoji = (value: string) => ({
+  SPECIES_ANIMAL_CREATE: '🐾', SPECIES_ANIMAL_UPDATE: '🐾',
+  SPECIES_PLANT_CREATE: '🌿', SPECIES_PLANT_UPDATE: '🌿',
   PLANT_SITE: '🌿', PLANT_QUADRAT: '🌱', PLANT_MONITOR: '🌳',
   ANIMAL_BIRD: '🐦', ANIMAL_MAMMAL: '🐾', ANIMAL_FISH: '🐟',
   ANIMAL_AMPHIBIAN: '🐸', ANIMAL_REPTILE: '🦎', ANIMAL_NEST: '🪺',
@@ -797,8 +857,8 @@ const moduleEmoji = (value: string) => ({
 } as Record<string, string>)[value] || '📋'
 
 const moduleTone = (value: string) => {
-  if (value.startsWith('PLANT_')) return 'tone-plant'
-  if (value.startsWith('ANIMAL_')) return 'tone-animal'
+  if (value.startsWith('PLANT_') || value.startsWith('SPECIES_PLANT_')) return 'tone-plant'
+  if (value.startsWith('ANIMAL_') || value.startsWith('SPECIES_ANIMAL_')) return 'tone-animal'
   return 'tone-environment'
 }
 
@@ -869,7 +929,16 @@ const getList = async () => {
 const handleQuery = () => { queryParams.pageNo = 1; getList() }
 const resetQuery = () => { queryFormRef.value?.resetFields(); queryParams.status = undefined; handleQuery() }
 const openDetail = async (id: number) => { detail.value = await SubmissionApi.getAppSubmission(id); detailVisible.value = true }
+const afterEdit = async (updated: AppSubmissionVO) => {
+  editVisible.value = false
+  detail.value = updated
+  message.success('修改已保存，仍为待审核。核对后可点击审核通过。')
+  await getList()
+}
 const openReview = (row: AppSubmissionVO, approved: boolean) => {
+  reviewRevision++
+  reviewChecking.value = false
+  reviewVersion.value = row.editVersion
   reviewId.value = row.id
   reviewApproved.value = approved
   reviewComment.value = ''
@@ -884,7 +953,14 @@ const loadReviewCheck = async () => {
   try {
     const [check, candidate] = await Promise.all([SubmissionApi.checkAppSubmissionReview(id), SubmissionApi.getAppSubmission(id)])
     if (revision !== reviewRevision) return
+    if (reviewVersion.value && reviewVersion.value !== candidate.editVersion) {
+      reviewError.value = '这条数据刚刚被修改，请关闭弹窗，重新查看最新内容后再审核。'
+      if (detail.value?.id === id) detail.value = candidate
+      await getList()
+      return
+    }
     reviewCheck.value = check; reviewCandidate.value = candidate
+    reviewVersion.value = candidate.editVersion
   } catch (error: any) { if (revision === reviewRevision) reviewError.value = error?.message || String(error || '审核前核对失败，请重试') }
   finally { if (revision === reviewRevision) reviewChecking.value = false }
 }
@@ -904,6 +980,7 @@ const saveIdentityCorrection = async () => {
       reason: identityForm.reason.trim(), payloadVersion: reviewCandidate.value.payloadVersion || ''
     })
     message.success('调查信息已修正，仍为待审核；修正前后资料已保留')
+    reviewVersion.value = undefined
     identityVisible.value = false; await loadReviewCheck(); await getList()
     if (detail.value?.id === reviewId.value) detail.value = await SubmissionApi.getAppSubmission(reviewId.value!)
   } catch { /* The request interceptor displays the business error; keep the form. */ }
@@ -918,8 +995,9 @@ const submitReview = async () => {
   }
   reviewLoading.value = true
   try {
-    await SubmissionApi.reviewAppSubmission({ id: reviewId.value, approved: reviewApproved.value, comment: reviewComment.value.trim() || undefined })
-    message.success(reviewApproved.value ? '审核通过，数据已写入正式业务表' : '已驳回该数据')
+    await SubmissionApi.reviewAppSubmission({ id: reviewId.value, editVersion: reviewVersion.value, approved: reviewApproved.value, comment: reviewComment.value.trim() || undefined })
+    const approvedText = isSpecies(reviewCandidate.value?.moduleType) ? '审核通过，物种名录已更新' : '审核通过，数据已写入正式业务表'
+    message.success(reviewApproved.value ? approvedText : '已驳回该数据')
     reviewVisible.value = false
     detailVisible.value = false
     await getList()
@@ -965,6 +1043,23 @@ onMounted(getList)
   border-top: 1px solid #e5ebe8;
   background: rgba(255, 255, 255, 0.96);
 }
+
+.correction-bar {
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  color: var(--el-text-color-regular);
+  background: var(--el-color-primary-light-9);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.footer-actions { flex-wrap: wrap; justify-content: flex-end; row-gap: 8px; }
+.footer-actions .el-button + .el-button { margin-left: 0; }
+.correction-bar .el-button { flex-shrink: 0; }
 
 .detail-hero {
   --accent: #1677a3;
@@ -1547,7 +1642,7 @@ onMounted(getList)
 .detail-footer {
   justify-content: space-between;
   min-height: 72px;
-  padding: 12px 24px;
+  padding: 12px 72px 12px 24px;
 }
 
 .footer-hint {
@@ -1613,7 +1708,7 @@ onMounted(getList)
 
   .detail-footer {
     justify-content: flex-end;
-    padding: 12px 14px;
+    padding: 12px 68px 12px 14px;
   }
 }
 </style>
