@@ -44,7 +44,10 @@ const mimes = {
             json: { code: 0, data }
           });
         if (r.method() === 'OPTIONS') return ok(true);
-        if (name === 'system/tenant/simple-list') return ok([{ id: 1, name: '测试机构' }]);
+        if (name === 'system/tenant/get-id-by-name') {
+          const tenant = new URL(r.url()).searchParams.get('name');
+          return ok(tenant === '测试机构' ? 1 : null);
+        }
         if (name === 'system/auth/login') return ok({ accessToken: 'test-only', refreshToken: 'test-only' });
         if (name === 'system/auth/get-permission-info')
           return ok({ user: { id: 12, nickname: '试采员', username: 'lab' }, roles: [] });
@@ -238,8 +241,9 @@ const mimes = {
       console.log('PASS H5 two sites created independently');
       await ctx.setOffline(false);
       await tap('返回登录');
-      await l('.login-card input').first().fill('lab');
-      await l('.login-card input').nth(1).fill('mock-only');
+      await l('.login-card input').nth(0).fill('测试机构');
+      await l('.login-card input').nth(1).fill('lab');
+      await l('.login-card input').nth(2).fill('mock-only');
       await tap('安全登录');
       await untilText('继续采集');
       await go('/pages/offline/list');
@@ -250,8 +254,15 @@ const mimes = {
       for (const width of [390, 360, 320]) {
         await page.setViewportSize({ width, height: 740 });
         await fit();
-        const row = await importRow.boundingBox();
-        const btn = await importButton.boundingBox();
+        // uni-app recomputes rpx on resize. Check actionability and measure both in the same frame.
+        await importButton.click({ trial: true });
+        const { row, btn } = await importRow.evaluate((element) => {
+          const rect = (item) => {
+            const { x, width } = item.getBoundingClientRect();
+            return { x, width };
+          };
+          return { row: rect(element), btn: rect(element.querySelector('.small')) };
+        });
         assert(row && btn && btn.width > 0 && btn.x >= row.x && btn.x + btn.width <= row.x + row.width + 1);
       }
       await screen('import');
@@ -322,6 +333,65 @@ const mimes = {
         .evaluate((img) => img.decode());
       await screen('synced');
       console.log('PASS H5 explicit import to signed-in owner, local only, then one opted-in submission');
+      await go('/pages/index/index');
+      await untilText('继续采集');
+      // Intercept the geolocation call in this synthetic browser, never use the device location.
+      await page.evaluate(() => {
+        window.mapRequests = 0;
+        navigator.geolocation.getCurrentPosition = (success) => {
+          window.mapRequests++;
+          window.provideMapFix = () => success({
+            coords: { latitude: 23, longitude: 111, accuracy: 6 }, timestamp: Date.now()
+          });
+        };
+      });
+      await l('.tab-item').nth(3).click();
+      await l('.map-root.embedded .leaflet-tile-loaded').first().waitFor({ state: 'attached' });
+      assert.equal(await l('.map-shortcuts, .enter-btn, .map-page .map-topbar').count(), 0);
+      assert.equal(await page.evaluate(() => window.mapRequests), 0);
+      assert.equal(await l('.layer-panel').isVisible(), false);
+      const tools = l('.map-tools .map-tool');
+      assert.equal(await tools.count(), 5);
+      for (const [width, height] of [[320, 568], [844, 390], [390, 844]]) {
+        await page.setViewportSize({ width, height });
+        await l('.fab-locate').click({ trial: true });
+        const visible = await tools.evaluateAll((buttons) => {
+          const map = document.querySelector('.map-page .map-canvas').getBoundingClientRect();
+          const tabs = document.querySelector('.glass-tabbar').getBoundingClientRect();
+          const boxes = buttons.map((button) => button.getBoundingClientRect());
+          return Math.abs(map.bottom - tabs.top) < 2 && tabs.bottom <= innerHeight + 1 &&
+            boxes.every((box, i) => box.width > 0 && box.height > 0 &&
+              box.left > map.right - 95 && box.right <= map.right + 1 && box.bottom <= tabs.top &&
+              box.top >= (i ? boxes[i - 1].bottom : map.top) - 1);
+        });
+        assert(visible, 'Map controls and navigation must remain visible without overlap at ' + width);
+      }
+      await screen('map-tab');
+      await l('.fab-layer').click();
+      await l('.layer-panel').waitFor();
+      await l('.survey-toggle').click();
+      await l('.survey-row').first().waitFor();
+      assert.equal(await l('.layer-panel').isVisible(), false);
+      await l('.fab-import').click();
+      await l('.spatial-dialog').waitFor();
+      assert.equal(await l('.survey-panel').count(), 0);
+      await l('.spatial-dialog .close-button').click();
+      await l('.fab-locate').click();
+      await l('.fab-locate.locating').click();
+      await page.evaluate(() => window.provideMapFix());
+      assert.equal(await l('.map-info .info-txt').count(), 0);
+      await l('.fab-locate').click();
+      await page.evaluate(() => window.provideMapFix());
+      await l('.map-info .info-txt').filter({ hasText: '111.000000' }).waitFor();
+      await l('.fab-reset').click();
+      await l('.tab-item').first().click();
+      await l('.map-root').waitFor({ state: 'detached' });
+      assert.equal(await l('input[type=file]').count(), 0);
+      await tap('野外地图');
+      await l('.map-root.embedded .leaflet-map-pane').waitFor({ state: 'attached' });
+      await l('.tab-item').first().click();
+      await l('.map-root').waitFor({ state: 'detached' });
+      console.log('PASS direct map tab, right-hand tools, exclusive panels, opt-in location, cancel, reset and re-entry.');
       await go('/pages/webgis/map');
       await l('.survey-toggle').click();
       await l('.survey-row').first().waitFor();

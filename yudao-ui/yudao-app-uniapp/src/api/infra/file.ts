@@ -2,7 +2,7 @@ import { useAuthStore } from '@/store/auth';
 import { buildAdminApiUrl } from '@/config';
 
 export const fileApi = {
-  uploadFile: async (filePath: string): Promise<string> => {
+  uploadFile: async (filePath: string, species?: 'animal' | 'plant'): Promise<string> => {
     const { token, tenantId } = useAuthStore();
     let temporaryUrl = '';
     // H5 暂存附件保存的是文件内容，上传前恢复为可供 uni.uploadFile 读取的 URL。
@@ -17,7 +17,7 @@ export const fileApi = {
     return await new Promise<string>((resolve, reject) => {
       let finalUrl: string;
       try {
-        finalUrl = buildAdminApiUrl('/infra/file/upload');
+        finalUrl = buildAdminApiUrl(species ? '/app/submission/species/photo?kind=' + species : '/infra/file/upload');
       } catch (error) {
         const message = error instanceof Error ? error.message : '后端地址配置错误';
         uni.showToast({ title: message, icon: 'none', duration: 3500 });

@@ -1,6 +1,10 @@
 import { request } from '@/utils/request';
 
 export type SubmissionModuleType =
+  | 'SPECIES_ANIMAL_CREATE'
+  | 'SPECIES_ANIMAL_UPDATE'
+  | 'SPECIES_PLANT_CREATE'
+  | 'SPECIES_PLANT_UPDATE'
   | 'PLANT_SITE'
   | 'PLANT_QUADRAT'
   | 'PLANT_MONITOR'

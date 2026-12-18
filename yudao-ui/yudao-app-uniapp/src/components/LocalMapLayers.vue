@@ -197,22 +197,27 @@ onMounted(async () => {
   } catch { storageNotice.value = '本地图层读取失败，可重新导入文件。'; }
 });
 onBeforeUnmount(() => { disposed = true; generation++; clearPreview(); input?.remove(); viewers.forEach(viewer => { viewer.remove(); viewer.off(); }); viewers.clear(); });
-defineExpose({ chooseFile, fitAll });
+function dismiss() {
+  if (showImport.value) { closeImport(); return true; }
+  if (attributeLayer.value) { attributeLayer.value = null; return true; }
+  return false;
+}
+defineExpose({ chooseFile, fitAll, dismiss });
 </script>
 
 <style scoped>
-.local-section { padding: 20rpx 24rpx; border-top: 1px solid #e7eee8; }
-.local-heading,.local-row-heading,.local-actions { display: flex; align-items: center; gap: 10rpx; }
-.local-heading { justify-content: space-between; font-weight: 700; font-size: 25rpx; color: #254737; }
-.local-link,.local-actions { color: #26784b; font-size: 23rpx; }
-.local-caption { display: block; color: #7c8c83; font-size: 21rpx; margin-top: 8rpx; }
-.local-empty { color: #829187; font-size: 23rpx; padding: 24rpx 0; }
-.local-warning { display: block; color: #a16a22; font-size: 22rpx; margin: 10rpx 0; }
-.local-row { border-top: 1px solid #edf1ee; padding: 18rpx 0; margin-top: 12rpx; }
-.local-name { flex: 1; min-width: 0; overflow-wrap: anywhere; color: #284437; font-size: 25rpx; }
-.layer-dot { width: 16rpx; height: 16rpx; border-radius: 50%; flex-shrink: 0; }
-.local-actions { justify-content: space-between; margin-top: 20rpx; }
-.local-actions text { padding: 8rpx 0; }
+.local-section { padding: 12px 14px; border-top: 1px solid #e7eee8; }
+.local-heading,.local-row-heading,.local-actions { display: flex; align-items: center; gap: 5px; }
+.local-heading { justify-content: space-between; font-weight: 700; font-size: 13px; color: #254737; }
+.local-link,.local-actions { color: #26784b; font-size: 12px; }
+.local-caption { display: block; color: #607367; font-size: 12px; margin-top: 4px; }
+.local-empty { color: #65796b; font-size: 12px; padding: 12px 0; }
+.local-warning { display: block; color: #a16a22; font-size: 11px; margin: 5px 0; }
+.local-row { border-top: 1px solid #edf1ee; padding: 9px 0; margin-top: 6px; }
+.local-name { flex: 1; min-width: 0; overflow-wrap: anywhere; color: #284437; font-size: 12px; }
+.layer-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.local-actions { justify-content: space-between; flex-wrap: wrap; margin-top: 10px; }
+.local-actions text { padding: 4px 0; }
 .remove-link { color: #b45c4b; }
 .spatial-overlay { position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center; padding: 14px; box-sizing: border-box; background: #152b2480; }
 .spatial-dialog { width: 100%; max-width: 480px; max-height: 90vh; max-height: 90dvh; background: #fff; border-radius: 20px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 16px 60px #12342830; color: #294337; }

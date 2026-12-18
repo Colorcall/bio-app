@@ -1,5 +1,38 @@
 import request from '@/config/axios'
 
+export interface CatalogGenus {
+  id: number
+  name: string
+  path: string
+  latin?: string
+}
+
+export const searchCatalogGenera = (kind: 'plant' | 'animal', q: string): Promise<CatalogGenus[]> =>
+  request.get({ url: '/app/submission/species/genera', params: { kind, q } })
+
+export interface SubmissionField {
+  key: string
+  label?: string
+  kind: 'text' | 'integer' | 'decimal' | 'datetime' | 'date' | 'time' | 'boolean' | 'list'
+  required: boolean
+  maxLength: number
+  children?: SubmissionField[]
+}
+
+export interface SubmissionEdit {
+  editorName: string
+  createdAt: string
+  reason?: string
+  changes: Array<{ path: string; before?: unknown; after?: unknown }>
+}
+
+export const editAppSubmission = (data: {
+  id: number
+  editVersion: string
+  changes: Array<{ path: string; value: string | null }>
+  reason?: string
+}) => request.put({ url: '/app/submission/edit', data })
+
 export interface AppSubmissionVO {
   id: number
   submissionNo: string
@@ -7,6 +40,9 @@ export interface AppSubmissionVO {
   bizTitle: string
   bizSummary?: string
   payload: Record<string, any>
+  editVersion?: string
+  editFields?: SubmissionField[]
+  editHistory?: SubmissionEdit[]
   payloadVersion?: string
   status: number
   submitterId?: number
@@ -32,7 +68,7 @@ export const getAppSubmissionPage = (params: AppSubmissionPageReqVO) =>
 export const getAppSubmission = (id: number) =>
   request.get({ url: '/app/submission/get', params: { id } })
 
-export const reviewAppSubmission = (data: { id: number; approved: boolean; comment?: string }) =>
+export const reviewAppSubmission = (data: { id: number; approved: boolean; comment?: string; editVersion?: string }) =>
   request.put({ url: '/app/submission/review', data })
 
 export const replaceAppSubmissionAttachment = (data: { id: number; path: string; url: string }) =>
