@@ -17,6 +17,7 @@
       <view @click="openSubmissions(2)"><text class="metric-number" :class="{ attention: rejected }">{{ rejected ?? '—' }}</text><text>已退回</text></view>
     </view>
     <view v-if="error" class="overview-error"><text>{{ error }}</text><text class="field-link" @click="load">重试</text></view>
+    <EcoAskEntry :online="online" :refresh-key="refreshKey" />
     <view class="shortcut-grid">
       <view @click="$emit('tab', 'species')"><view class="shortcut-icon species-icon"><uni-icons type="paperplane" size="24" color="#548454" /></view><text>物种查询</text></view>
       <view @click="$emit('tab', 'map')"><view class="shortcut-icon map-icon"><uni-icons type="map" size="24" color="#3c7f91" /></view><text>野外地图</text></view>
@@ -52,6 +53,7 @@
   </view>
 </template>
 <script setup lang="ts">
+import EcoAskEntry from '@/components/EcoAskEntry.vue';
 import { reconnectOwner, reconnectStatus } from '@/utils/reconnect';
 import { referenceReadiness } from '@/utils/offline-reference';
 import { computed, ref, watch } from 'vue';

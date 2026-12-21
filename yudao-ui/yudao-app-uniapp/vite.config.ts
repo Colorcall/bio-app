@@ -82,6 +82,10 @@ export default defineConfig({
     port: 5176,
     strictPort: true,
     proxy: {
+      '/ai-api': {
+        target: 'http://127.0.0.1:8000',
+        changeOrigin: true,
+      },
       '/admin-api': {
         target: 'http://127.0.0.1:48081', // 本项目独立后端，避免连接其他项目的 48080 服务
         changeOrigin: true,
