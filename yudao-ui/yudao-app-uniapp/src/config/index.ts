@@ -47,12 +47,12 @@ export const envConfig: EnvConfig = IS_PROD ? PROD_CONFIG : DEV_CONFIG;
 /**
  * 生成芋道后端接口地址。生产构建必须显式配置 HTTPS 域名，避免安装包误连旧 IP。
  */
-export function buildAdminApiUrl(path: string): string {
+function buildServiceUrl(path: string, prefix: '/admin-api' | '/ai-api/v1'): string {
   const apiPath = path.startsWith('/') ? path : `/${path}`;
 
   // #ifdef H5
   if (!IS_PROD) {
-    return `/admin-api${apiPath}`;
+    return `${prefix}${apiPath}`;
   }
   // #endif
 
@@ -65,5 +65,9 @@ export function buildAdminApiUrl(path: string): string {
   if (/\/admin-api$/i.test(envConfig.baseUrl)) {
     throw new Error('后端基础地址不能包含 /admin-api');
   }
-  return `${envConfig.baseUrl}/admin-api${apiPath}`;
+  return `${envConfig.baseUrl}${prefix}${apiPath}`;
 }
+
+export const buildAdminApiUrl = (path: string) => buildServiceUrl(path, '/admin-api');
+// Bio AI uses the same trusted host and login as the web Ask page.
+export const buildAskApiUrl = (path: string) => buildServiceUrl(path, '/ai-api/v1');
