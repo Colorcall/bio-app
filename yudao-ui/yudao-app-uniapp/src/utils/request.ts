@@ -1,11 +1,13 @@
 import { useAuthStore } from '@/store/auth';
-import { buildAdminApiUrl } from '@/config';
+import { buildAdminApiUrl, buildAskApiUrl } from '@/config';
 
 interface RequestOptions {
   url: string;
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   data?: any;
   header?: any;
+  timeout?: number;
+  service?: 'ask';
   // Requests during sign-in must not reuse, replace or expire the last account.
   loginContext?: { tenantId?: number; token?: string };
   silent?: boolean;
@@ -21,7 +23,7 @@ export function request<T = any>(options: RequestOptions): Promise<T> {
   const authStore = useAuthStore();
   let fullUrl: string;
   try {
-    fullUrl = buildAdminApiUrl(options.url);
+    fullUrl = options.service === 'ask' ? buildAskApiUrl(options.url) : buildAdminApiUrl(options.url);
   } catch (error) {
     const message = error instanceof Error ? error.message : '后端地址配置错误';
     if (!options.silent) uni.showToast({ title: message, icon: 'none', duration: 3500 });
@@ -36,18 +38,33 @@ export function request<T = any>(options: RequestOptions): Promise<T> {
 
   const session = options.loginContext ?? authStore;
   if (session.tenantId) headers['tenant-id'] = String(session.tenantId);
+  if (options.service === 'ask' && session.tenantId) headers.tenant_id = String(session.tenantId);
   if (session.token) headers['Authorization'] = 'Bearer ' + session.token;
 
   return new Promise((resolve, reject) => {
     uni.request({
       url: fullUrl,
       method: options.method || 'GET',
-      timeout: 20000,
+      timeout: options.timeout ?? 20000,
       data: options.data,
       header: headers,
       success: (res) => {
         const { statusCode, data } = res;
         
+        if (options.service === 'ask') {
+          // Keep a Bio AI authentication failure separate from the collection session.
+          const result = data as any;
+          if (statusCode >= 200 && statusCode < 300 && result?.code === 0) {
+            resolve(result.data as T);
+          } else {
+            const code = typeof result?.code === 'number' && result.code ? result.code : statusCode;
+            const msg = code === 401 ? '问答登录已过期，请重新登录。' : code === 403 ? '当前账号无权使用生物 AI。'
+              : code === 404 ? '暂时找不到 Ask 服务或对话，请核对历史记录。'
+              : '生物 AI 暂时无法回答，请稍后再试。';
+            reject(new RequestBusinessError(code, msg));
+          }
+          return;
+        }
         if (statusCode >= 200 && statusCode < 300) {
           const result = data as any;
           

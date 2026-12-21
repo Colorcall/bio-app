@@ -65,6 +65,15 @@ pnpm build:app-harmony
 mvn -pl yudao-server -am "-Dtest=AppDataSubmissionServiceImplTest,AppDataSubmissionMySqlTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Dmaven.compiler.testRelease=17" "-Dmaven.compiler.testSource=17" "-Dmaven.compiler.testTarget=17" test
 ```
 
+## 首页生态问答
+
+Android、HarmonyOS 和 iOS 复用管理端「生物 AI → 询问 Bio AI」的 Ask 服务。登录后，点首页「生态问答」或输入问题即可提问。支持继续追问、查看同账号的历史对话、展开检索资料和复制回答。检索资料可能只是相关候选，采集判断请以审核过的资料为准。
+
+- 接口使用同一服务域名下的 `POST /ai-api/v1/ask`、`GET /ai-api/v1/ask/threads` 和 `GET /ai-api/v1/ask/threads/{id}`。携带已有登录令牌和机构信息。第一期使用 `knowledge_chat`、`outputGoal=answer` 和 Wiki 检索，未开放报告生成或数据写入操作。
+- 联调需要已提供上述路由的原 Bio AI 服务。仅运行 Java 后端或本仓库较早的 AI 服务无法提供 Ask。H5 开发代理将 `/ai-api` 转发到本机 8000 端口，原生调试地址和生产 HTTPS 域名均沿用 App 的后端配置。服务端负责核验账号、权限和机构。
+- 断网时可搜索本机常见问题，点「暂存」保存待发问题。暂存按机构和账号隔离，最多 50 条。恢复联网后打开「暂存」手动发送。发送中断时，先到「历史」核对结果，再决定是否重试。请勿输入敏感信息。
+- 在移动端项目目录运行 `node --test tests/eco-ask.cjs`，可离线检查接口格式、鉴权头、历史恢复和草稿隔离。
+
 ## 目录结构
 
 ```

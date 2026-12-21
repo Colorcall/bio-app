@@ -33,6 +33,15 @@
       }
     },
     {
+      "path": "pages/eco-ask/index",
+      "style": {
+        "navigationBarTitleText": "生态问答",
+        "navigationBarBackgroundColor": "#ffffff",
+        "navigationBarTextStyle": "black",
+        "app-plus": { "softinputMode": "adjustResize" }
+      }
+    },
+    {
       "path": "pages/species/edit",
       "style": {
         "navigationBarTitleText": "物种资料",
